@@ -1,0 +1,369 @@
+// Package gitx is everref's thin command layer over the system git binary.
+// Everything everref does to a repository goes through here, so every action
+// is a plain git command that can be printed and audited, and tests can swap
+// the Runner for a fake.
+package gitx
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Runner executes one git invocation. dir is the working directory ("" for
+// the process cwd); extraEnv is appended to the inherited environment.
+type Runner interface {
+	Run(dir string, extraEnv []string, stdin string, args ...string) (stdout, stderr string, exitCode int, err error)
+}
+
+type execRunner struct{}
+
+func (execRunner) Run(dir string, extraEnv []string, stdin string, args ...string) (string, string, int, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), extraEnv...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errb
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			code = exitErr.ExitCode()
+			err = nil // a nonzero exit is reported through code, not err
+		}
+	}
+	return out.String(), errb.String(), code, err
+}
+
+// CmdError reports a git command that exited nonzero.
+type CmdError struct {
+	Args   []string
+	Stderr string
+	Code   int
+}
+
+func (e *CmdError) Error() string {
+	msg := strings.TrimSpace(e.Stderr)
+	if msg == "" {
+		msg = fmt.Sprintf("exit status %d", e.Code)
+	}
+	return fmt.Sprintf("git %s: %s", strings.Join(e.Args, " "), msg)
+}
+
+// PushRejectedError is a push the receiving side refused.
+type PushRejectedError struct {
+	Dst    string
+	Reason string
+}
+
+func (e *PushRejectedError) Error() string {
+	return fmt.Sprintf("push to %s rejected: %s", e.Dst, e.Reason)
+}
+
+// Retryable reports whether the rejection looks like a lost race with a
+// concurrent writer — stale local view of the remote — where re-reading the
+// remote and deciding again can succeed. A policy refusal such as a remote
+// hook decline is permanent and must not be retried.
+func (e *PushRejectedError) Retryable() bool {
+	for _, s := range []string{"non-fast-forward", "fetch first", "already exists", "stale info", "cannot lock ref"} {
+		if strings.Contains(e.Reason, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// Git runs commands against one repository.
+type Git struct {
+	Dir       string   // repository to operate in ("" = cwd)
+	Overrides []string // user-supplied -c key=value pairs, applied to every call
+	Runner    Runner
+	Trace     func(args []string) // called before each invocation when verbose
+}
+
+// New returns a Git bound to dir using the real system git.
+func New(dir string, overrides []string) *Git {
+	return &Git{Dir: dir, Overrides: overrides, Runner: execRunner{}}
+}
+
+func (g *Git) run(stdin string, extraEnv []string, args ...string) (string, error) {
+	full := make([]string, 0, len(args)+2*len(g.Overrides)+2)
+	for _, o := range g.Overrides {
+		full = append(full, "-c", o)
+	}
+	// Internal invocations must never fire the user's hooks: everref's own
+	// pushes would otherwise re-trigger pre-push (design §8.1).
+	full = append(full, "-c", "core.hooksPath=/dev/null")
+	full = append(full, args...)
+	env := append([]string{"EVERREF_INTERNAL=1"}, extraEnv...)
+	if g.Trace != nil {
+		g.Trace(full)
+	}
+	stdout, stderr, code, err := g.Runner.Run(g.Dir, env, stdin, full...)
+	if err != nil {
+		return "", fmt.Errorf("running git %s: %w", strings.Join(args, " "), err)
+	}
+	if code != 0 {
+		return stdout, &CmdError{Args: args, Stderr: stderr, Code: code}
+	}
+	return stdout, nil
+}
+
+func exitCode(err error) (int, bool) {
+	var ce *CmdError
+	if errors.As(err, &ce) {
+		return ce.Code, true
+	}
+	return 0, false
+}
+
+// RevParse resolves a ref to an object id; ok is false when the ref does not
+// exist.
+func (g *Git) RevParse(ref string) (oid string, ok bool, err error) {
+	out, err := g.run("", nil, "rev-parse", "--verify", "--quiet", ref)
+	if err != nil {
+		if code, is := exitCode(err); is && code == 1 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return strings.TrimSpace(out), true, nil
+}
+
+// CurrentBranch returns the checked-out branch name; ok is false on a
+// detached HEAD. The name is taken from the full symbolic ref, never the
+// disambiguated --short form, so a branch named like a ref namespace
+// (e.g. remotes/origin/main) resolves to itself.
+func (g *Git) CurrentBranch() (name string, ok bool, err error) {
+	out, err := g.run("", nil, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		if code, is := exitCode(err); is && code == 1 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	name, isBranch := strings.CutPrefix(strings.TrimSpace(out), "refs/heads/")
+	if !isBranch {
+		return "", false, nil // HEAD points outside refs/heads: not a branch
+	}
+	return name, true, nil
+}
+
+// LsRemote lists a remote's refs matching the patterns, as ref name → oid.
+// Peeled tag lines (ref^{}) are skipped.
+func (g *Git) LsRemote(remote string, patterns ...string) (map[string]string, error) {
+	args := append([]string{"ls-remote", "--", remote}, patterns...)
+	out, err := g.run("", nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	refs := make(map[string]string)
+	for _, line := range strings.Split(out, "\n") {
+		oid, ref, found := strings.Cut(strings.TrimSpace(line), "\t")
+		if !found || strings.HasSuffix(ref, "^{}") {
+			continue
+		}
+		refs[ref] = oid
+	}
+	return refs, nil
+}
+
+// Fetch fetches from a remote with explicit refspecs only: no tag following
+// and no opportunistic tracking-ref updates. FETCH_HEAD is still written, as
+// on any fetch.
+func (g *Git) Fetch(remote string, refspecs ...string) error {
+	args := append([]string{"fetch", "--quiet", "--no-tags", "--", remote}, refspecs...)
+	_, err := g.run("", nil, args...)
+	return err
+}
+
+// Push pushes one src (ref or oid) to one fully qualified dst ref. A refusal
+// by the receiving side is reported as *PushRejectedError.
+func (g *Git) Push(remote, src, dst string) error {
+	out, err := g.run("", nil, "push", "--porcelain", "--", remote, src+":"+dst)
+	if err == nil {
+		return nil
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "!") {
+			reason := line
+			if i := strings.Index(line, "["); i >= 0 {
+				reason = strings.TrimSpace(line[i:])
+			}
+			return &PushRejectedError{Dst: dst, Reason: reason}
+		}
+	}
+	return err
+}
+
+// IsAncestor reports whether a is an ancestor of b (a == b counts).
+func (g *Git) IsAncestor(a, b string) (bool, error) {
+	_, err := g.run("", nil, "merge-base", "--is-ancestor", a, b)
+	if err != nil {
+		if code, is := exitCode(err); is && code == 1 {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// HasObject reports whether an object exists locally.
+func (g *Git) HasObject(oid string) bool {
+	_, err := g.run("", nil, "cat-file", "-e", oid)
+	return err == nil
+}
+
+// CommitMessage returns the full message of a commit already present locally.
+func (g *Git) CommitMessage(oid string) (string, error) {
+	return g.run("", nil, "show", "--no-patch", "--format=%B", oid)
+}
+
+// EmptyTree writes (if needed) and returns the empty tree's oid, valid for
+// the repository's hash algorithm.
+func (g *Git) EmptyTree() (string, error) {
+	out, err := g.run("", nil, "mktree")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// CommitTree creates a commit with a fixed everref identity and the given
+// observation time, so journal entries are deterministic and never depend on
+// the user's git identity being configured.
+func (g *Git) CommitTree(tree string, parents []string, message string, when time.Time) (string, error) {
+	date := fmt.Sprintf("%d +0000", when.Unix())
+	env := []string{
+		"GIT_AUTHOR_NAME=everref", "GIT_AUTHOR_EMAIL=everref@invalid",
+		"GIT_COMMITTER_NAME=everref", "GIT_COMMITTER_EMAIL=everref@invalid",
+		"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date,
+	}
+	args := []string{"commit-tree", tree, "-m", message}
+	for _, p := range parents {
+		args = append(args, "-p", p)
+	}
+	out, err := g.run("", env, args...)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// CheckRefFormat validates a fully qualified ref name.
+func (g *Git) CheckRefFormat(ref string) error {
+	_, err := g.run("", nil, "check-ref-format", ref)
+	if err != nil {
+		return fmt.Errorf("%q is not a valid ref name", ref)
+	}
+	return nil
+}
+
+// Remotes lists the repository's configured remote names.
+func (g *Git) Remotes() ([]string, error) {
+	out, err := g.run("", nil, "remote")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, l := range strings.Split(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			names = append(names, l)
+		}
+	}
+	return names, nil
+}
+
+// GitCommonDir returns the repository's common .git directory — shared by
+// all linked worktrees — so per-repository state such as the run lock is
+// truly per repository, not per worktree.
+func (g *Git) GitCommonDir() (string, error) {
+	out, err := g.run("", nil, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	p := strings.TrimSpace(out)
+	if !filepath.IsAbs(p) {
+		base := g.Dir
+		if base == "" {
+			if base, err = os.Getwd(); err != nil {
+				return "", err
+			}
+		}
+		p = filepath.Join(base, p)
+	}
+	return filepath.Clean(p), nil
+}
+
+// ConfigGetRegexp returns key/value pairs for config keys matching the
+// pattern; no matches is not an error.
+func (g *Git) ConfigGetRegexp(pattern string) ([][2]string, error) {
+	out, err := g.run("", nil, "config", "--get-regexp", pattern)
+	if err != nil {
+		if code, is := exitCode(err); is && code == 1 {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var kvs [][2]string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		k, v, _ := strings.Cut(line, " ")
+		kvs = append(kvs, [2]string{k, v})
+	}
+	return kvs, nil
+}
+
+// ConfigAdd appends a value to a multi-valued key in the repository config.
+func (g *Git) ConfigAdd(key, value string) error {
+	_, err := g.run("", nil, "config", "--local", "--add", key, value)
+	return err
+}
+
+// ConfigUnsetValue removes the values of key equal to value; missing values
+// are not an error.
+func (g *Git) ConfigUnsetValue(key, value string) error {
+	pattern := "^" + regexpQuote(value) + "$"
+	_, err := g.run("", nil, "config", "--local", "--unset-all", key, pattern)
+	if err != nil {
+		if code, is := exitCode(err); is && code == 5 {
+			return nil
+		}
+	}
+	return err
+}
+
+// ConfigRemoveSection deletes a whole config section; a missing section is
+// not an error.
+func (g *Git) ConfigRemoveSection(section string) error {
+	_, err := g.run("", nil, "config", "--local", "--remove-section", section)
+	if err != nil {
+		if code, is := exitCode(err); is && code == 128 {
+			return nil
+		}
+	}
+	return err
+}
+
+func regexpQuote(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune(`\.+*?()|[]{}^$`, r) {
+			b.WriteRune('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}

@@ -1,0 +1,61 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+)
+
+func newListCmd(o *options) *cobra.Command {
+	var porcelain bool
+
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "Show protected refs, their backup remotes, triggers, and schedules",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			g := o.git()
+			cfg, _, err := o.loadConfig(g)
+			if err != nil {
+				return err
+			}
+			if porcelain {
+				for _, p := range cfg.Refs {
+					fmt.Fprintf(o.stdout, "%s\t%s\t%s\t%s\n",
+						p.Path.Canonical(),
+						strings.Join(p.Remotes, ","),
+						strings.Join(p.Triggers, ","),
+						p.Schedule)
+				}
+				return nil
+			}
+			if len(cfg.Refs) == 0 {
+				if !o.quiet {
+					fmt.Fprintln(o.stdout, "nothing is protected yet; protect a branch with 'everref add <branch> --remote <backup>'")
+				}
+				return nil
+			}
+			w := tabwriter.NewWriter(o.stdout, 2, 8, 2, ' ', 0)
+			fmt.Fprintln(w, "REF\tREMOTES\tTRIGGERS\tSCHEDULE")
+			for _, p := range cfg.Refs {
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
+					p.Path.Display(),
+					strings.Join(p.Remotes, ", "),
+					dashIfEmpty(strings.Join(p.Triggers, ", ")),
+					dashIfEmpty(p.Schedule))
+			}
+			return w.Flush()
+		},
+	}
+	cmd.Flags().BoolVar(&porcelain, "porcelain", false, "stable tab-separated output for scripts")
+	return cmd
+}
+
+func dashIfEmpty(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}

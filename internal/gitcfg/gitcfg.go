@@ -1,0 +1,203 @@
+// Package gitcfg reads and writes everref's declarative configuration, which
+// lives entirely in git's own config (design §7): [everref "<canonical>"]
+// sections for protected refs and [everref-remote "<name>"] sections for
+// per-backup-remote settings.
+package gitcfg
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/daojyun/everref/internal/gitx"
+	"github.com/daojyun/everref/internal/refpath"
+)
+
+// Protected is one protected ref and its declarations.
+type Protected struct {
+	Path     refpath.RefPath
+	Remotes  []string // backup destinations; non-empty means protected
+	Triggers []string // post-commit | pre-push
+	Schedule string   // systemd calendar expression
+}
+
+// Config is the parsed everref configuration of one repository.
+type Config struct {
+	Refs []*Protected // sorted by canonical path
+}
+
+// Get returns the entry for a canonical path, or nil.
+func (c *Config) Get(canonical string) *Protected {
+	for _, p := range c.Refs {
+		if p.Path.Canonical() == canonical {
+			return p
+		}
+	}
+	return nil
+}
+
+// Parse builds a Config from raw `everref.<sub>.<field> value` pairs.
+// Subsections may be written in short form; resolve turns a short name into
+// a canonical path. Two spellings of the same ref are rejected rather than
+// merged silently (design §7).
+func Parse(entries [][2]string, resolve func(sub string) (refpath.RefPath, error)) (*Config, error) {
+	type acc struct {
+		p        *Protected
+		spelling string
+	}
+	byCanonical := make(map[string]*acc)
+
+	for _, kv := range entries {
+		key, value := kv[0], kv[1]
+		rest, ok := strings.CutPrefix(key, "everref.")
+		if !ok {
+			continue
+		}
+		i := strings.LastIndex(rest, ".")
+		if i <= 0 || i == len(rest)-1 {
+			return nil, fmt.Errorf("malformed config key %q", key)
+		}
+		sub, field := rest[:i], rest[i+1:]
+
+		rp, err := refpath.Parse(sub)
+		if err != nil {
+			if resolve == nil {
+				return nil, fmt.Errorf("config section [everref %q]: %v", sub, err)
+			}
+			rp, err = resolve(sub)
+			if err != nil {
+				return nil, fmt.Errorf("config section [everref %q]: %v", sub, err)
+			}
+		}
+		canonical := rp.Canonical()
+		a, seen := byCanonical[canonical]
+		if !seen {
+			a = &acc{p: &Protected{Path: rp}, spelling: sub}
+			byCanonical[canonical] = a
+		} else if a.spelling != sub {
+			return nil, fmt.Errorf("config names the same ref two ways: [everref %q] and [everref %q]; keep one", a.spelling, sub)
+		}
+
+		switch field {
+		case "remote":
+			if value == "" {
+				return nil, fmt.Errorf("[everref %q] has an empty remote; name a configured git remote", sub)
+			}
+			if !contains(a.p.Remotes, value) {
+				a.p.Remotes = append(a.p.Remotes, value)
+			}
+		case "trigger":
+			if value != "post-commit" && value != "pre-push" {
+				return nil, fmt.Errorf("[everref %q] trigger = %q: only post-commit and pre-push are meaningful", sub, value)
+			}
+			if !contains(a.p.Triggers, value) {
+				a.p.Triggers = append(a.p.Triggers, value)
+			}
+		case "schedule":
+			if value == "" {
+				return nil, fmt.Errorf("[everref %q] has an empty schedule", sub)
+			}
+			if a.p.Schedule != "" && a.p.Schedule != value {
+				return nil, fmt.Errorf("[everref %q] declares two schedules (%q and %q); a ref carries one cadence", sub, a.p.Schedule, value)
+			}
+			a.p.Schedule = value
+		default:
+			return nil, fmt.Errorf("[everref %q] has unknown key %q", sub, field)
+		}
+	}
+
+	cfg := &Config{}
+	for _, a := range byCanonical {
+		cfg.Refs = append(cfg.Refs, a.p)
+	}
+	sort.Slice(cfg.Refs, func(i, j int) bool {
+		return cfg.Refs[i].Path.Canonical() < cfg.Refs[j].Path.Canonical()
+	})
+	return cfg, nil
+}
+
+func contains(xs []string, x string) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+// Load reads and parses the repository's everref config through git.
+func Load(g *gitx.Git, resolve func(sub string) (refpath.RefPath, error)) (*Config, error) {
+	entries, err := g.ConfigGetRegexp(`^everref\.`)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(entries, resolve)
+}
+
+func key(canonical, field string) string {
+	return "everref." + canonical + "." + field
+}
+
+// Protect adds backup remotes to a ref's section, creating it as needed;
+// existing values are kept, duplicates skipped.
+func Protect(g *gitx.Git, cfg *Config, canonical string, remotes []string) error {
+	existing := cfg.Get(canonical)
+	for _, r := range remotes {
+		if existing != nil && contains(existing.Remotes, r) {
+			continue
+		}
+		if err := g.ConfigAdd(key(canonical, "remote"), r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Unprotect removes one remote from a ref (dropping the section when no
+// destination remains), or the whole section when remote is empty.
+func Unprotect(g *gitx.Git, cfg *Config, canonical, remote string) error {
+	if remote == "" {
+		return g.ConfigRemoveSection("everref." + canonical)
+	}
+	if err := g.ConfigUnsetValue(key(canonical, "remote"), remote); err != nil {
+		return err
+	}
+	p := cfg.Get(canonical)
+	remaining := 0
+	for _, r := range p.Remotes {
+		if r != remote {
+			remaining++
+		}
+	}
+	if remaining == 0 {
+		return g.ConfigRemoveSection("everref." + canonical)
+	}
+	return nil
+}
+
+// ResetAll deletes every everref and everref-remote config section
+// (design §8.4).
+func ResetAll(g *gitx.Git) (removed []string, err error) {
+	for _, pattern := range []string{`^everref\.`, `^everref-remote\.`} {
+		entries, err := g.ConfigGetRegexp(pattern)
+		if err != nil {
+			return removed, err
+		}
+		seen := map[string]bool{}
+		for _, kv := range entries {
+			k := kv[0]
+			i := strings.LastIndex(k, ".")
+			section := k[:i]
+			if seen[section] {
+				continue
+			}
+			seen[section] = true
+			if err := g.ConfigRemoveSection(section); err != nil {
+				return removed, err
+			}
+			removed = append(removed, section)
+		}
+	}
+	sort.Strings(removed)
+	return removed, nil
+}

@@ -1,0 +1,269 @@
+#!/usr/bin/env bash
+# Integration tests: drive the real everref binary against real git
+# repositories, end to end. Backup remotes are bare repositories on local
+# paths, and a second bare repository serves as a bridge source, so no
+# network is needed (design §11).
+set -euo pipefail
+
+EVERREF=${EVERREF:-$(pwd)/everref}
+[ -x "$EVERREF" ] || { echo "everref binary not found at $EVERREF (run 'make build' first)" >&2; exit 1; }
+
+WORKDIR=$(mktemp -d)
+trap 'rm -rf "$WORKDIR"' EXIT
+cd "$WORKDIR"
+
+# Every oid ever recorded on the backup is appended here; the final check
+# asserts each one is still reachable — the core guarantee (design §4).
+RECORDED_OIDS="$WORKDIR/recorded-oids"
+: > "$RECORDED_OIDS"
+
+FAILURES=0
+CURRENT=""
+
+t() { CURRENT="$1"; echo "--- $1"; }
+fail() { echo "FAIL($CURRENT): $*" >&2; FAILURES=$((FAILURES + 1)); }
+
+assert_eq() { # actual expected label
+  [ "$1" = "$2" ] || fail "$3: got '$1', want '$2'"
+}
+assert_contains() { # haystack needle label
+  case "$1" in *"$2"*) ;; *) fail "$3: '$2' not found in output:
+$1";; esac
+}
+
+git_test() { # a git that never inherits user or system config
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git "$@"
+}
+ev() {
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null "$EVERREF" "$@"
+}
+
+new_repo() { # dir
+  git_test init -q -b main "$1"
+  git_test -C "$1" config user.name tester
+  git_test -C "$1" config user.email tester@invalid
+}
+commit() { # repo message
+  echo "$2 $RANDOM" >> "$1/file.txt"
+  git_test -C "$1" add file.txt
+  git_test -C "$1" commit -q -m "$2"
+}
+tip() { git_test -C "$1" rev-parse "refs/heads/${2:-main}"; }
+backup_ref() { # event-ref -> oid on the backup, empty if absent
+  git_test -C backup.git rev-parse --verify --quiet "$1" 2>/dev/null || true
+}
+record() { echo "$1" >> "$RECORDED_OIDS"; }
+count_events() { # dir-prefix
+  git_test -C backup.git for-each-ref "$1" --format='%(refname)' | wc -l
+}
+journal_len() { # canonical
+  local head
+  head=$(backup_ref "refs/heads/everref/journal/$1/journal")
+  [ -n "$head" ] && git_test -C backup.git rev-list --count "$head" || echo 0
+}
+
+# ---------------------------------------------------------------- setup
+git_test init -q --bare backup.git
+new_repo work
+git_test -C work remote add backup ../backup.git
+commit work c1
+
+# ---------------------------------------------------------------- add
+t "add protects the current branch"
+out=$(cd work && ev add --remote backup)
+assert_contains "$out" "protecting main -> backup" "add output"
+assert_eq "$(git_test -C work config --get everref.heads/main.remote)" "backup" "config written"
+
+t "add refuses unknown remotes, missing branches, reserved names"
+(cd work && ev add --remote nosuch) 2>/dev/null && fail "unknown remote accepted" || assert_eq "$?" 2 "unknown remote exit code"
+(cd work && ev add nosuchbranch --remote backup) 2>/dev/null && fail "missing branch accepted" || assert_eq "$?" 2 "missing branch exit code"
+git_test -C work branch tools/journal
+(cd work && ev add tools/journal --remote backup) 2>/dev/null && fail "reserved name accepted" || assert_eq "$?" 2 "reserved name exit code"
+git_test -C work branch -q -D tools/journal
+
+t "usage errors exit 2"
+set +e
+(cd work && ev bogus >/dev/null 2>&1); c1=$?
+(cd work && ev add main >/dev/null 2>&1); c2=$?
+set -e
+assert_eq "$c1" 2 "unknown command exit code"
+assert_eq "$c2" 2 "missing required flag exit code"
+
+t "an empty config value is a config error, not a runtime failure"
+git_test -C work config --add everref.heads/ghost.remote ""
+set +e
+err=$(cd work && ev list 2>&1 >/dev/null); c=$?
+set -e
+assert_eq "$c" 2 "empty remote exit code"
+assert_contains "$err" "empty remote" "empty remote message names the problem"
+git_test -C work config --remove-section everref.heads/ghost
+
+# ---------------------------------------------------------------- first run
+t "first run creates a lineage and a journal"
+out=$(cd work && ev run)
+assert_contains "$out" "[new]" "first run reports new"
+EV1=$(git_test -C backup.git for-each-ref 'refs/heads/everref/heads/main/*' --format='%(refname)')
+assert_eq "$(echo "$EV1" | wc -l)" 1 "one event after first run"
+case "$EV1" in */created_*) ;; *) fail "event is not a creation: $EV1";; esac
+assert_eq "$(backup_ref "$EV1")" "$(tip work)" "lineage tip = source tip"
+record "$(tip work)"
+assert_eq "$(journal_len heads/main)" 1 "journal has one entry"
+
+t "an idle run writes nothing"
+out=$(cd work && ev run)
+assert_contains "$out" "up to date" "idle run"
+assert_eq "$(count_events 'refs/heads/everref/heads/main/')" 1 "still one event"
+assert_eq "$(journal_len heads/main)" 1 "journal unchanged"
+
+# ---------------------------------------------------------------- fast-forward
+t "a new commit fast-forwards the active lineage"
+commit work c2
+out=$(cd work && ev run)
+assert_contains "$out" "[fast-forward]" "ff reported"
+assert_eq "$(count_events 'refs/heads/everref/heads/main/')" 1 "same event ref"
+assert_eq "$(backup_ref "$EV1")" "$(tip work)" "lineage advanced"
+record "$(tip work)"
+assert_eq "$(journal_len heads/main)" 2 "journal appended"
+
+# ---------------------------------------------------------------- divergence
+t "a history rewrite starts a new lineage and freezes the old one"
+OLD_TIP=$(tip work)
+git_test -C work commit -q --amend -m "c2 rewritten"
+out=$(cd work && ev run 2>&1)
+assert_contains "$out" "new lineage" "divergence reported"
+assert_contains "$out" "frozen" "freeze warned"
+assert_eq "$(count_events 'refs/heads/everref/heads/main/')" 2 "two lineages"
+assert_eq "$(backup_ref "$EV1")" "$OLD_TIP" "old lineage frozen at old tip"
+record "$(tip work)"
+assert_eq "$(journal_len heads/main)" 3 "journal appended"
+
+# ---------------------------------------------------------------- regression
+t "a backwards reset is journalled without touching event refs"
+ACTIVE=$(git_test -C backup.git for-each-ref 'refs/heads/everref/heads/main/*' --format='%(refname)' | sort | tail -1)
+ACTIVE_TIP=$(backup_ref "$ACTIVE")
+commit work c3
+(cd work && ev run >/dev/null)
+record "$(tip work)"
+git_test -C work reset -q --hard HEAD~1
+out=$(cd work && ev run)
+assert_contains "$out" "regressed" "regression reported"
+assert_eq "$(count_events 'refs/heads/everref/heads/main/')" 2 "no new event for regression"
+assert_eq "$(journal_len heads/main)" 5 "journal recorded the regression"
+t "a repeated regression run is idempotent"
+(cd work && ev run >/dev/null)
+assert_eq "$(journal_len heads/main)" 5 "no duplicate regression entry"
+
+# ---------------------------------------------------------------- deletion
+t "deleting a protected branch records a tombstone"
+git_test -C work branch feature
+(cd work && ev add feature --remote backup && ev run feature >/dev/null)
+record "$(tip work feature)"
+FEATURE_TIP=$(tip work feature)
+git_test -C work branch -D feature
+out=$(cd work && ev run feature)
+assert_contains "$out" "deleted" "deletion reported"
+DEL=$(git_test -C backup.git for-each-ref 'refs/heads/everref/heads/feature/deleted_*' --format='%(refname)')
+assert_eq "$(echo "$DEL" | wc -l)" 1 "one tombstone"
+assert_eq "$(backup_ref "$DEL")" "$FEATURE_TIP" "tombstone pins last tip"
+out=$(cd work && ev status feature)
+assert_contains "$out" "DELETED (recorded as" "status distinguishes a recorded deletion"
+
+t "recreating the branch starts a fresh lineage"
+git_test -C work branch feature
+(cd work && ev run feature >/dev/null)
+record "$(tip work feature)"
+assert_eq "$(count_events 'refs/heads/everref/heads/feature/created_*')" 2 "two creations for feature"
+
+# ---------------------------------------------------------------- bridged refs
+t "a bridged branch is fetched and backed up"
+git_test init -q --bare src.git
+new_repo srcwork
+commit srcwork up1
+git_test -C srcwork push -q ../src.git main
+git_test -C work remote add origin ../src.git
+(cd work && ev add origin/main --remote backup && ev run origin/main >/dev/null)
+BR=$(git_test -C backup.git for-each-ref 'refs/heads/everref/remotes/origin/main/*' --format='%(refname)')
+assert_eq "$(echo "$BR" | wc -l)" 1 "bridged lineage created"
+assert_eq "$(backup_ref "$BR")" "$(tip srcwork)" "bridged tip backed up"
+record "$(tip srcwork)"
+
+t "upstream movement flows through the bridge"
+commit srcwork up2
+git_test -C srcwork push -q ../src.git main
+(cd work && ev run origin/main >/dev/null)
+assert_eq "$(backup_ref "$BR")" "$(tip srcwork)" "bridge fast-forwarded"
+record "$(tip srcwork)"
+
+t "an unreachable source is an error, never a deletion"
+mv src.git src.git.away
+set +e
+(cd work && ev run origin/main >/dev/null 2>&1)
+code=$?
+set -e
+assert_eq "$code" 1 "outage exit code"
+assert_eq "$(count_events 'refs/heads/everref/remotes/origin/main/deleted_*')" 0 "no tombstone for an outage"
+mv src.git.away src.git
+
+t "a branch deleted on the source records a real deletion"
+git_test -C src.git update-ref -d refs/heads/main
+(cd work && ev run origin/main >/dev/null)
+assert_eq "$(count_events 'refs/heads/everref/remotes/origin/main/deleted_*')" 1 "tombstone for real deletion"
+
+t "hook triggers are rejected for bridged refs"
+(cd work && ev add origin/main --remote backup --trigger post-commit) 2>/dev/null && fail "trigger accepted" || assert_eq "$?" 2 "trigger exit code"
+
+# ---------------------------------------------------------------- concurrency
+t "two clones backing up to the same remote never lose data"
+git_test clone -q work clone2 2>/dev/null
+git_test -C clone2 config user.name tester
+git_test -C clone2 config user.email tester@invalid
+git_test -C clone2 remote add backup ../backup.git
+(cd clone2 && ev add main --remote backup)
+commit clone2 divergent-in-clone2
+(cd clone2 && ev run >/dev/null 2>&1)
+record "$(tip clone2)"
+commit work c4
+(cd work && ev run >/dev/null 2>&1)
+record "$(tip work)"
+# Both tips must be recorded; git's non-fast-forward rejection plus
+# re-decision means at worst an extra lineage, never loss (design §3).
+
+# ---------------------------------------------------------------- status/log/list
+t "status, log, and list read back sensibly"
+out=$(cd work && ev status --all 2>&1) || true
+assert_contains "$out" "up to date" "status shows main"
+out=$(cd work && ev log main)
+assert_contains "$out" "created_" "log lists events"
+out=$(cd work && ev list --porcelain)
+assert_contains "$out" "heads/main	backup" "porcelain list"
+
+t "dry-run writes nothing"
+commit work c5
+before=$(git_test -C backup.git for-each-ref | git_test hash-object --stdin)
+out=$(cd work && ev run --dry-run)
+assert_contains "$out" "would fast-forward" "dry-run reports"
+after=$(git_test -C backup.git for-each-ref | git_test hash-object --stdin)
+assert_eq "$after" "$before" "backup untouched by dry-run"
+(cd work && ev run >/dev/null)
+record "$(tip work)"
+
+# ---------------------------------------------------------------- reset
+t "reset removes all config and nothing else"
+(cd clone2 && ev reset >/dev/null)
+assert_eq "$(git_test -C clone2 config --get-regexp '^everref' | wc -l)" 0 "config gone"
+assert_eq "$(git_test -C clone2 status --porcelain | wc -l)" 0 "working tree untouched"
+
+# ---------------------------------------------------------------- the invariant
+t "every oid ever recorded stays reachable on the backup"
+git_test -C backup.git rev-list --all > all-reachable
+while read -r oid; do
+  grep -q "$oid" all-reachable || fail "recorded commit $oid is no longer reachable"
+done < "$RECORDED_OIDS"
+git_test -C backup.git fsck --full --strict >/dev/null 2>&1 || fail "backup fsck failed"
+
+echo
+if [ "$FAILURES" -gt 0 ]; then
+  echo "INTEGRATION: $FAILURES failure(s)" >&2
+  exit 1
+fi
+echo "INTEGRATION: all tests passed"

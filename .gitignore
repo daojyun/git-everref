@@ -1,0 +1,5 @@
+/everref
+/dist/
+*.test
+coverage.out
+.claude/settings.local.json
