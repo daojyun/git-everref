@@ -113,11 +113,23 @@ working tree — and add it as an ordinary remote:
 git init --bare ~/backups/my-project.git       # create the target once
 cd ~/projects/my-project
 git remote add backup ~/backups/my-project.git
+git config --unset-all remote.backup.fetch     # recommended; see below
 
 git everref add main --remote backup --trigger post-commit
 git everref tags --remote backup on            # record tags too (optional)
 git everref run --all                          # first backup, right now
 ```
+
+The `--unset-all remote.backup.fetch` line is worth a word: it applies to
+**any dedicated backup remote**, local folder or server. `git remote add`
+installs a default fetch refspec that mirrors every ref you push into
+`refs/remotes/backup/…` — so each everref event ref would reappear locally
+in `git branch -r` and your GUI's branch list, one per lineage, forever.
+A backup remote is push-only in everyday use, so it needs no fetch refspec;
+everref itself is unaffected either way (it always fetches with explicit
+refspecs), and so are `restore --remote backup` and `everref log`. If you
+skipped this and the listing has already filled up, see
+[troubleshooting](troubleshooting.md).
 
 From here everything behaves exactly like a networked remote: the same
 append-only event log, the same [triggers and schedules](triggers.md), the

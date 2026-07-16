@@ -41,9 +41,20 @@ func HooksDir(g *gitx.Git) (string, error) {
 	return filepath.Join(common, "hooks"), nil
 }
 
+// shellQuote renders s as a single-quoted POSIX shell word — the one
+// quoting form that neutralises every metacharacter ($, ", backticks,
+// backslashes). An embedded single quote is escaped the standard way,
+// close–backslash–reopen:
+//
+//	'\''
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // HookBlock renders the managed block for one hook event. The content is
-// fixed apart from the everref binary path — nothing from config values is
-// embedded, so a committed policy cannot inject commands (design §8).
+// fixed apart from the everref binary path, which is embedded as a
+// single-quoted shell word — nothing from config values is embedded, so a
+// committed policy cannot inject commands (design §8).
 func HookBlock(event, exe string) string {
 	// Every expansion of a possibly-unset variable carries a :- default:
 	// the block may be appended into a user hook that enables `set -u`,
@@ -53,8 +64,8 @@ func HookBlock(event, exe string) string {
 	switch event {
 	case "post-commit":
 		body = fmt.Sprintf(`if [ -z "${EVERREF_INTERNAL:-}" ]; then
-  "%s" run --trigger post-commit --detach || true
-fi`, exe)
+  %s run --trigger post-commit --detach || true
+fi`, shellQuote(exe))
 	case "pre-push":
 		// Consumes the pushed-refs list from stdin; if an earlier part of
 		// the hook already drained it, everref falls back to every branch
@@ -69,8 +80,8 @@ fi`, exe)
   # $everref_refs is unquoted on purpose: it is a space-joined list of
   # branch names, git's ref syntax forbids shell glob characters, and the
   # words land in argv — everref never re-evaluates them.
-  "%s" run --trigger pre-push --detach $everref_refs || true
-fi`, exe)
+  %s run --trigger pre-push --detach $everref_refs || true
+fi`, shellQuote(exe))
 	case "reference-transaction":
 		// Git (≥ 2.28) runs this hook for every ref update in the
 		// repository, so the filter is pure shell builtins and a process
@@ -89,9 +100,9 @@ fi`, exe)
   done
   # $everref_refs is unquoted for the same reason as in pre-push.
   if [ "${1:-}" = "committed" ] && [ -n "$everref_refs" ]; then
-    "%s" run --trigger reference-transaction --detach $everref_refs || true
+    %s run --trigger reference-transaction --detach $everref_refs || true
   fi
-fi`, exe)
+fi`, shellQuote(exe))
 	}
 	return blockBegin + "\n" + body + "\n" + blockEnd + "\n"
 }

@@ -59,7 +59,7 @@ func newLogCmd(o *options) *cobra.Command {
 				}
 				log := eventlog.ParseSnapshot(refs).Get(rp.Canonical())
 				for _, ev := range log.Events {
-					when := time.Unix(ev.TS, 0).UTC().Format(time.RFC3339)
+					when := eventTime(ev.TS)
 					if porcelain {
 						fmt.Fprintf(o.stdout, "%s\t%s\t%d\t%s\t%s\n", remote, ev.Name, ev.TS, ev.OID, rp.Canonical())
 						continue
@@ -79,4 +79,12 @@ func newLogCmd(o *options) *cobra.Command {
 	cmd.Flags().BoolVar(&porcelain, "porcelain", false, "stable tab-separated output for scripts")
 	cmd.Flags().StringArrayVar(&remotes, "remote", nil, "backup remote to read (default: the ref's configured remotes)")
 	return cmd
+}
+
+// eventTime renders an event timestamp for human output: local time, like
+// git log, so a time retyped from here into restore --at (which reads
+// zone-less input as local) names the same moment. Porcelain output stays
+// epoch-based.
+func eventTime(ts int64) string {
+	return time.Unix(ts, 0).Format(time.RFC3339)
 }

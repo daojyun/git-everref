@@ -46,4 +46,6 @@ published version will be **1.0.0**.
   integration suite of nine feature-scoped bash suites that drive the
   real binary against real git repositories and verify the append-only
   invariant directly (`shellcheck`/`shfmt` clean, fully isolated
-  filesystem footprint documented by `run.sh --help`).
+  filesystem footprint documented by `run.sh --help`). CI runs the full
+  suite on Linux and macOS, and a release publishes only after both
+  pass against the tagged tree.

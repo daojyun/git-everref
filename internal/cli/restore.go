@@ -124,7 +124,7 @@ func newRestoreCmd(o *options) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&at, "at", "", "reconstruct the state as of this time (RFC3339, '2006-01-02 15:04[:05]', '2006-01-02', or unix seconds with or without a leading @)")
+	cmd.Flags().StringVar(&at, "at", "", "reconstruct the state as of this time (RFC3339, '2006-01-02 15:04[:05]', '2006-01-02', or unix seconds with or without a leading @; forms without a zone are local time, matching 'log' output)")
 	cmd.Flags().StringVar(&remote, "remote", "", "restore from this backup remote only")
 	cmd.Flags().BoolVar(&branches, "branches", false, "restore branches only")
 	cmd.Flags().BoolVar(&tags, "tags", false, "restore tags only")

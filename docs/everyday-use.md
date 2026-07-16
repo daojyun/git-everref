@@ -39,9 +39,13 @@ new history and created_1752566400 is now frozen (nothing was lost)
 Nothing was lost or moved. Inspect it if you like:
 
 ```bash
-git fetch backup
-git range-diff backup/everref/heads/release/created_1752566400 \
-               backup/everref/heads/release/created_1752739200
+# fetch the two lineages into a throwaway namespace that stays out of
+# `git branch -r` (a backup remote needs no fetch refspec — see
+# getting-started), compare, then drop the temporary refs:
+git fetch backup '+refs/heads/everref/*:refs/inspect/*'
+git range-diff refs/inspect/heads/release/created_1752566400 \
+               refs/inspect/heads/release/created_1752739200
+git for-each-ref refs/inspect --format='delete %(refname)' | git update-ref --stdin
 ```
 
 No action is required for the backup to keep working.

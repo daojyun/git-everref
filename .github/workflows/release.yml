@@ -1,7 +1,11 @@
 name: Release
 
 # Pushing a v* tag builds the binaries and publishes them on the GitHub
-# release page via GoReleaser (.goreleaser.yaml).
+# release page via GoReleaser (.goreleaser.yaml). Every supported platform
+# gates the release symmetrically: the tagged tree must pass the full
+# suite on Linux and macOS before anything is published. The darwin
+# binaries are cross-compiled (pure Go, CGO disabled), so no macOS builder
+# is needed — the macOS runner only tests.
 on:
   push:
     tags: ["v*"]
@@ -10,8 +14,38 @@ permissions:
   contents: write
 
 jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: gofmt, vet, tidy, shell lint, unit tests, integration tests
+        run: make ci
+
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Put GNU coreutils on PATH for the test suites
+        # Preinstalled on GitHub's macOS images; the cheap directory test
+        # keeps a fallback for image changes without a slow `brew list`.
+        run: |
+          GNUBIN="$(brew --prefix coreutils)/libexec/gnubin"
+          [ -d "$GNUBIN" ] || brew install coreutils
+          echo "$GNUBIN" >> "$GITHUB_PATH"
+      - name: Unit tests
+        run: make test
+      - name: Integration tests
+        run: make integration
+
   release:
     runs-on: ubuntu-latest
+    needs: [test-linux, test-macos]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,8 +53,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-      - name: Run the test suite against the tagged tree
-        run: make ci
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"

@@ -95,9 +95,11 @@ Hooks are plain `sh` blocks; on Windows, git's own shell runs them. Where
 `--schedule` is unavailable, hook triggers cover the event-driven cases and
 any scheduler you already have (launchd, cron, Task Scheduler) can run
 `git everref -C <repo> run --all` — a scheduled run needs no
-everref-managed plumbing. Linux and macOS are the tested platforms; Windows
-builds and runs but is untested and does not yet serialise concurrent runs
-per repository.
+everref-managed plumbing. Linux is the tested platform today. macOS CI
+(unit and integration on a macos runner) is wired up but has not run yet;
+it will be exercised in a pull request once the repository is on GitHub,
+and this note updated. Windows builds and runs but is untested and does
+not yet serialise concurrent runs per repository.
 
 ### Prebuilt binary — Linux and macOS, amd64 and arm64
 
@@ -110,14 +112,17 @@ alongside for verification:
 
 ```bash
 VERSION=1.0.0   # pick the release you want
-curl --location --remote-name \
+curl -LO \
   "https://github.com/daojyun/git-everref/releases/download/v${VERSION}/git-everref_${VERSION}_linux_amd64.tar.gz"
-tar --extract --gzip --file "git-everref_${VERSION}_linux_amd64.tar.gz"
-install -Dm755 git-everref ~/.local/bin/git-everref
+tar -xzf "git-everref_${VERSION}_linux_amd64.tar.gz"
+mkdir -p ~/.local/bin ~/.local/share/man/man1
+install -m 755 git-everref ~/.local/bin/git-everref
 ln -sf git-everref ~/.local/bin/everref                    # optional short alias
-install -Dm644 docs/man/everref.1 ~/.local/share/man/man1/everref.1
-install -Dm644 docs/man/git-everref.1 ~/.local/share/man/man1/git-everref.1
+install -m 644 docs/man/everref.1 docs/man/git-everref.1 ~/.local/share/man/man1/
 ```
+
+(The snippet sticks to flags BSD tools understand, so it works verbatim on
+macOS; swap `linux` for `darwin` in the archive name there.)
 
 ### `go install` — any OS with a Go toolchain
 
@@ -188,12 +193,20 @@ make test           # unit tests (pure logic: decision table, naming, parsing)
 make integration    # end-to-end tests against real git repositories
 make lint-shell     # shellcheck + shfmt over the integration suites
 make staticcheck    # optional deeper Go analysis
-make ci             # gofmt + vet + shell lint + everything above
+make ci             # gofmt + vet + tidy check + shell lint + everything above
 ```
 
 The integration runner explains its own footprint: `test/integration/run.sh
 --help` documents that everything happens inside one temporary directory,
 with systemctl disabled and git's global config isolated.
+
+The suites are written against GNU coreutils. On macOS, put Homebrew's
+gnubin on `PATH` first (as the CI job does):
+
+```bash
+brew install coreutils
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+```
 
 The layout follows the design's separation of concerns:
 

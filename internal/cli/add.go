@@ -76,7 +76,7 @@ func newAddCmd(o *options) *cobra.Command {
 			var paths []refpath.RefPath
 			for _, rp := range toResolve {
 				if rp.Kind == refpath.Tag {
-					return usageErrorf("%s is a tag; tag backup is configured per backup remote with the 'tags' command (planned — docs/design.md §7)", rp.Display())
+					return usageErrorf("%s is a tag; tag backup is configured per backup remote: everref tags --remote <backup> on (docs/configuration.md)", rp.Display())
 				}
 				for _, t := range triggers {
 					if slicesContains(gitcfg.TriggersFor(rp), t) {

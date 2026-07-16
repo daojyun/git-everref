@@ -112,6 +112,22 @@ test_removing_the_reference_transaction_trigger_removes_the_hook() {
 	(cd work && run_everref rm origin/main >/dev/null)
 }
 
+test_reference_transaction_block_survives_a_nounset_user_hook() {
+	# Regression guard: a user hook enabling `set -u` above the appended
+	# everref block once made every expansion of an unset guard variable
+	# fatal — and a nonzero exit in the hook's `prepared` state aborts the
+	# user's ref transaction, so ordinary commits failed repo-wide.
+	printf '#!/bin/sh\nset -u\n' >work/.git/hooks/reference-transaction
+	chmod +x work/.git/hooks/reference-transaction
+	(cd work && run_everref add origin/main --remote backup --trigger reference-transaction >/dev/null)
+	create_commit work nounset-probe ||
+		record_failure "a local commit failed under a set -u reference-transaction hook"
+	grep --quiet 'set -u' work/.git/hooks/reference-transaction ||
+		record_failure "user set -u content lost"
+	(cd work && run_everref rm origin/main >/dev/null)
+	rm --force work/.git/hooks/reference-transaction
+}
+
 test_a_schedule_materialises_as_a_systemd_unit_pair() {
 	(cd work && run_everref add main --remote backup --schedule hourly >/dev/null)
 	assert_equal "$(count_timer_units)" 1 "one timer unit"
@@ -223,6 +239,7 @@ execute_test_cases \
 	test_reference_transaction_trigger_is_rejected_for_local_branches \
 	test_reference_transaction_trigger_backs_up_a_bridged_branch_on_fetch \
 	test_removing_the_reference_transaction_trigger_removes_the_hook \
+	test_reference_transaction_block_survives_a_nounset_user_hook \
 	test_a_schedule_materialises_as_a_systemd_unit_pair \
 	test_changing_the_cadence_replaces_the_unit_pair \
 	test_run_schedule_backs_up_exactly_the_matching_branches \

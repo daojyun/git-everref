@@ -37,6 +37,14 @@ func TestDesire(t *testing.T) {
 	}
 }
 
+func TestHookBlockQuotesHostileExePaths(t *testing.T) {
+	block := HookBlock("post-commit", `/we ird/$HOME/it's/everref`)
+	want := `'/we ird/$HOME/it'\''s/everref' run --trigger post-commit`
+	if !strings.Contains(block, want) {
+		t.Errorf("exe path not rendered as a single-quoted shell word:\n%s", block)
+	}
+}
+
 func TestHookBlockLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "post-commit")
