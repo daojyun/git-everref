@@ -76,7 +76,9 @@ func (e *PushRejectedError) Error() string {
 // remote and deciding again can succeed. A policy refusal such as a remote
 // hook decline is permanent and must not be retried.
 func (e *PushRejectedError) Retryable() bool {
-	for _, s := range []string{"non-fast-forward", "fetch first", "already exists", "stale info", "cannot lock ref"} {
+	// "incorrect old value provided" is receive-pack's wording when a ref
+	// moved between advertisement and update — a lost race by definition.
+	for _, s := range []string{"non-fast-forward", "fetch first", "already exists", "stale info", "cannot lock ref", "incorrect old value"} {
 		if strings.Contains(e.Reason, s) {
 			return true
 		}

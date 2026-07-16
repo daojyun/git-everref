@@ -14,6 +14,20 @@ first and then backs it up — the local clone acts as a **bridge** that carries
 an upstream repository (a GitHub project, a colleague's server) into the
 append-only backup without any local branch existing at all (§2.1).
 
+**Contents:** [1. A utility, not a system](#1-a-utility-not-a-system) ·
+[2. What is backed up](#2-what-is-backed-up) ·
+[3. Correctness comes from the remotes](#3-correctness-comes-from-the-remotes-never-from-a-local-cache) ·
+[4. Strictly additive](#4-core-principle-strictly-additive) ·
+[5. The event log](#5-the-event-log) ·
+[6. Restore](#6-restore) ·
+[7. Configuration](#7-configuration--plain-git-config) ·
+[8. Triggers](#8-triggers--declarative-config-derived-mechanisms) ·
+[9. Git-native conventions](#9-git-native-conventions) ·
+[10. Command-line interface](#10-command-line-interface) ·
+[11. Implementation and testing](#11-implementation-and-testing) ·
+[12. Operational cost, expire](#12-operational-cost-and-expire-local-only) ·
+[13. Deliberate limits](#13-deliberate-limits)
+
 ## 1. A utility, not a system
 
 `everref` is a command you invoke, not a service you operate. It has no daemon, no

@@ -4,6 +4,37 @@ All notable changes to everref are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-07-16
+
+### Changed
+- Integration tests rebuilt as nine feature-scoped suites plus a shared
+  helper library and a runner with `--help` documenting the suite's exact
+  filesystem footprint (everything inside one temporary directory; git
+  global config and systemctl fully isolated). Function-per-test with
+  spelled-out names, no abbreviations, long command-line flags wherever a
+  long form exists, and clean `shellcheck`/`shfmt` (`make lint-shell`,
+  wired into `make ci`). Each suite runs isolated and verifies the
+  append-only invariant itself.
+- Documentation restructured along Diátaxis lines: the operator manual
+  became focused pages (getting started, configuration, triggers, restore,
+  everyday use, troubleshooting) behind a documentation index; the design
+  document gained a table of contents.
+- README states the project's status as complete and adds an AI-assisted
+  development disclosure: all code is AI-generated, not fully human-
+  reviewed, with adversarial AI review and the test suite as the stated
+  mitigations.
+
+### Fixed
+- Push rejections wording `incorrect old value provided` — receive-pack's
+  phrasing for a ref that moved mid-transaction — is now classified as a
+  retryable lost race. The rebuilt concurrency suite caught a real run
+  failing on it; previously such a race could fail a run instead of being
+  re-decided.
+
+### Added
+- `make staticcheck` (optional deeper Go analysis; the tree is clean under
+  it) and `make lint-shell`.
+
 ## [0.4.0] - 2026-07-16
 
 ### Added

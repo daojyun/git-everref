@@ -50,22 +50,26 @@ refs/heads/everref/journal/heads/main/journal      # timeline of every observed 
 A normal commit fast-forwards the active lineage. A rewrite starts a new
 lineage and freezes the old one. A deletion writes a tombstone. A source
 remote that cannot be reached is an **error, never a deletion** — an outage
-cannot masquerade as intent. The full reasoning, invariants, and failure
-analysis are in [docs/design.md](docs/design.md); day-to-day usage is in
-[docs/manual.md](docs/manual.md).
+cannot masquerade as intent. Start with
+[docs/getting-started.md](docs/getting-started.md); the
+[documentation index](docs/README.md) maps the rest, and the full
+reasoning, invariants, and failure analysis live in
+[docs/design.md](docs/design.md).
 
 ## Status
 
-The core backup engine is implemented and covered by unit and end-to-end
-integration tests. The design ([docs/design.md](docs/design.md)) specifies
-the complete tool; features land in this order:
+**Complete.** Every feature of the design document is implemented, covered
+by unit tests and an end-to-end integration suite, and released as v1.0.0.
+The development milestones, each shipped through a full adversarial review
+cycle:
 
-| Version | Scope | State |
-|---|---|---|
-| v0.1 | Core engine: `add`, `rm`, `list`, `run`, `status`, `log`, `reset`; local and bridged branches; journals; concurrent-clone safety | **done** |
-| v0.2 | `restore`, `restore --at`, multi-remote reconciliation — the log proves itself | **done** |
-| v0.3 | Trigger reconciler: `--trigger` git hooks, `--schedule` systemd user timers | **done** |
-| v0.4 | Tag backup (`tags` command), `expire`, man page, shell completions | **done** |
+| Version | Scope |
+|---|---|
+| v0.1 | Core engine: `add`, `rm`, `list`, `run`, `status`, `log`, `reset`; local and bridged branches; journals; concurrent-clone safety |
+| v0.2 | `restore`, `restore --at`, multi-remote reconciliation — the log proves itself |
+| v0.3 | Trigger reconciler: `--trigger` git hooks, `--schedule` systemd user timers |
+| v0.4 | Tag backup (`tags` command), `expire`, man pages, shell completions |
+| v1.0 | The design realised in full; test-suite and documentation overhaul |
 
 ## Install
 
@@ -97,8 +101,30 @@ git everref log main                          # event history
 
 everref reuses your existing git remotes and credentials; the backup remote
 is best a dedicated bare repository. Nothing everref does ever removes a
-remote ref — see the [manual](docs/manual.md) for the one rule operators
-must keep: never hand-rewrite anything under `everref/` on a backup.
+remote ref — the one rule operators must keep: never hand-rewrite anything
+under `everref/` on a backup ([troubleshooting](docs/troubleshooting.md)).
+
+## AI-assisted development disclosure
+
+All code, tests, and documentation in this repository were written by
+**Claude (Anthropic's AI assistant)** working under human direction — the
+code is 100% AI-generated, and **humans have not reviewed every line**.
+
+What stands behind it instead:
+
+- every feature commit passed an **adversarial review by an independent AI
+  reviewer** (findings were reproduced against real repositories before
+  being accepted, and each cycle ran until an explicit approval);
+- the full test suite — unit tests for all pure logic plus an end-to-end
+  integration suite of ~50 scenarios that verifies the append-only
+  guarantee directly against real git repositories — must pass before any
+  commit;
+- provenance is recorded per commit (`Co-Authored-By` trailers).
+
+Treat everref like any dependency you have not audited yourself: read the
+code that matters to you before trusting it with production data, and
+report anything questionable. AI review and thorough tests reduce risk;
+they do not replace human judgment.
 
 ## Development
 
@@ -106,8 +132,14 @@ must keep: never hand-rewrite anything under `everref/` on a backup.
 make build          # build ./everref
 make test           # unit tests (pure logic: decision table, naming, parsing)
 make integration    # end-to-end tests against real git repositories
-make ci             # gofmt + vet + everything above
+make lint-shell     # shellcheck + shfmt over the integration suites
+make staticcheck    # optional deeper Go analysis
+make ci             # gofmt + vet + shell lint + everything above
 ```
+
+The integration runner explains its own footprint: `test/integration/run.sh
+--help` documents that everything happens inside one temporary directory,
+with systemctl disabled and git's global config isolated.
 
 The layout follows the design's separation of concerns:
 

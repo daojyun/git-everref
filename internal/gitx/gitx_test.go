@@ -49,6 +49,15 @@ func TestPushRejectionParsing(t *testing.T) {
 		t.Errorf("a fetch-first rejection is a lost race and must be retryable: %q", rej.Reason)
 	}
 
+	raceOut2 := "To /backup.git\n!\trefs/x:refs/x\t[remote rejected] (incorrect old value provided)\nDone\n"
+	g, _ = fakeGit(map[string]fakeResp{
+		"push --porcelain -- backup abc:refs/x": {out: raceOut2, code: 1},
+	})
+	err = g.Push("backup", "abc", "refs/x")
+	if !errors.As(err, &rej) || !rej.Retryable() {
+		t.Errorf("a mid-transaction ref move is a lost race and must be retryable: %v", err)
+	}
+
 	hookOut := "To /backup.git\n!\trefs/x:refs/x\t[remote rejected] (hook declined)\nDone\n"
 	g, _ = fakeGit(map[string]fakeResp{
 		"push --porcelain -- backup abc:refs/x": {out: hookOut, code: 1},
