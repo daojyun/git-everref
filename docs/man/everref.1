@@ -1,0 +1,132 @@
+.TH EVERREF 1 "2026-07-15" "everref" "User Commands"
+.SH NAME
+everref \- append-only backup of git branches and tags to backup remotes
+.SH SYNOPSIS
+.B everref
+.I command
+.RI [ options ]
+.RI [ refs ...]
+.br
+.B git everref
+.I command
+\&...
+.SH DESCRIPTION
+.B everref
+runs inside a git repository and copies selected branches and tags to one or
+more backup remotes as an append-only event log: every write is a new ref or
+a fast-forward, never a delete or a force-update. When history is rewritten,
+the old history stays recorded; when a ref is deleted, its last state stays.
+From the log, the refs active at any past moment can be reconstructed.
+.PP
+A protected ref may be a local branch or a branch of a remote the repository
+fetches from (a \fIbridged\fR ref such as \fBorigin/main\fR): everref fetches
+it first and then backs it up, so one clone can carry an upstream repository
+into the backup. An unreachable source remote is an error, never a deletion.
+.PP
+Configuration lives entirely in git config; hook and timer plumbing is
+derived from it and repaired automatically on every invocation. everref has
+no daemon, no database, and no credentials of its own.
+.SH COMMANDS
+.TP
+.B add \fR[\fIrefs\fR...] \fB--remote\fR \fIname\fR... [\fB--trigger\fR \fIevent\fR...] [\fB--schedule\fR \fIcal\fR]
+Protect branches (default: the current branch). \fB--trigger\fR installs a
+git hook (post-commit or pre-push, local branches only); \fB--schedule\fR
+maintains a systemd user timer with the given calendar cadence.
+.TP
+.B rm \fR[\fIrefs\fR...] [\fB--remote\fR \fIname\fR] [\fB--trigger\fR \fIevent\fR] [\fB--schedule\fR]
+Stop protecting refs, or drop a single remote, trigger, or schedule.
+.TP
+.B tags --remote \fIname\fR \fBon\fR|\fBoff\fR [\fB--source\fR local|\fIremote\fR]
+Enable or disable a tag source for a backup remote: the repository's own
+tags, or a fetch remote's tags bridged through this clone.
+.TP
+.B run \fR[\fIrefs\fR...|\fB--all\fR]
+Back up the selected refs and every configured tag source. \fB--trigger\fR
+and \fB--schedule\fR select hook- and timer-relevant refs (used by the
+generated plumbing); \fB--detach\fR backgrounds the run.
+.TP
+.B status \fR[\fIrefs\fR...|\fB--all\fR]
+Compare refs with the live state of their backup remotes and report what the
+next run would do. Nothing is written to any backup remote.
+.TP
+.B list
+Show protected refs, remotes, triggers, schedules, and tag sources.
+.TP
+.B log \fIref\fR [\fB--remote\fR \fIname\fR...]
+Show a ref's event history on its backup remotes.
+.TP
+.B restore \fR[\fB--at\fR \fItime\fR] [\fB--remote\fR \fIname\fR] [\fB--branches\fR|\fB--tags\fR] [\fB--include-deleted\fR]
+Recreate refs from the event log: the currently-active set, or the state as
+of a past moment replayed from the journal. Never overwrites an existing
+ref, never pushes to any remote. With several backup remotes their logs are
+reconciled first; a genuine conflict aborts (exit 3) before anything is
+written, and \fB--remote\fR restores from one chosen remote.
+.TP
+.B expire \fR[\fIbranches\fR...] [\fB--before\fR \fItime\fR]
+Purely local housekeeping: deletes named local branches only after
+confirming their tips are recorded on every configured backup remote, prunes
+transient mirror refs, and (with \fB--before\fR) old background logs.
+Nothing on any remote is ever deleted.
+.TP
+.B reset
+Remove all everref configuration; derived hooks and timers vanish with it.
+Backup remotes keep everything ever recorded.
+.TP
+.B completion bash\fR|\fBzsh\fR|\fBfish\fR|\fBpowershell
+Generate a shell completion script.
+.SH GLOBAL OPTIONS
+.TP
+.B \-C \fIpath\fR
+Run as if started in \fIpath\fR, like git \-C.
+.TP
+.B \-c \fIkey\fR=\fIvalue\fR
+Pass a configuration override to every git invocation.
+.TP
+.B \-\-dry\-run
+Report what would be done without writing anything.
+.TP
+.B \-q\fR, \fB\-\-quiet\fR / \fB\-v\fR, \fB\-\-verbose
+Suppress non-error output / print every git command executed.
+.SH EXIT STATUS
+.TP
+.B 0
+Success. Refs a command leaves alone by design (an existing ref restore will
+not overwrite, a ref absent at the requested time) are reported outcomes,
+not failures.
+.TP
+.B 1
+At least one ref failed or was skipped.
+.TP
+.B 2
+Usage or configuration error.
+.TP
+.B 3
+Restore aborted because backup remotes conflict.
+.SH FILES
+.TP
+.B .git/config
+All everref configuration, in [everref "..."] and [everref-remote "..."]
+sections; readable and writable with git-config(1).
+.TP
+.B .git/everref/
+The run lock, background-run logs, the last-run.log failure marker, and the
+generated-units ledger. Never shown by git-status(1).
+.TP
+.B ~/.config/systemd/user/everref-*.{timer,service}
+Generated timer units, one pair per repository cadence.
+.SH ENVIRONMENT
+.TP
+.B EVERREF_INTERNAL
+Set on every git command everref runs; the generated hook block exits
+immediately when it is present, so everref's own pushes never re-trigger
+hooks.
+.TP
+.B GIT_TRACE2
+git's own tracing traces every git command everref runs.
+.SH SEE ALSO
+.BR git (1),
+.BR git-config (1),
+.BR systemd.timer (5).
+.PP
+Full documentation: the design document and operator manual shipped in the
+source repository under \fIdocs/\fR.

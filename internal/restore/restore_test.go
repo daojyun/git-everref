@@ -33,7 +33,7 @@ func zeroDepth(RemoteLog) int { return 0 }
 // the restorer does (with a constant journal depth).
 func reconcileWinner(t *testing.T, logs []RemoteLog, anc Ancestry) (RemoteLog, bool) {
 	t.Helper()
-	dominators, err := Reconcile(logs, anc)
+	dominators, err := Reconcile(logs, anc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestReconcileStaleDeathNeverAbsorbsFresherActivity(t *testing.T) {
 	anc := fakeAncestry(nil)
 	x := mkLog("j", ev("created_10", "A"), ev("deleted_20", "A"))
 	y := mkLog("j", ev("created_30", "A"))
-	dominators, err := Reconcile([]RemoteLog{{"x", x}, {"y", y}}, anc)
+	dominators, err := Reconcile([]RemoteLog{{"x", x}, {"y", y}}, anc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestReconcileStaleDeathNeverAbsorbsFresherActivity(t *testing.T) {
 	// event names ahead of the clock, so a tombstone at ts20 may have been
 	// observed before activity also stamped ts20 on another remote.
 	y = mkLog("j", ev("created_20", "A"))
-	if doms, _ := Reconcile([]RemoteLog{{"x", x}, {"y", y}}, anc); len(doms) != 0 {
+	if doms, _ := Reconcile([]RemoteLog{{"x", x}, {"y", y}}, anc, false); len(doms) != 0 {
 		t.Fatalf("equal-timestamp death/activity must be ambiguous: dominators=%v", doms)
 	}
 
@@ -159,14 +159,14 @@ func TestReconcileConflicts(t *testing.T) {
 	// Unrelated active tips.
 	a := mkLog("", ev("created_100", "aaa"))
 	b := mkLog("", ev("created_100", "bbb"))
-	if doms, err := Reconcile([]RemoteLog{{"a", a}, {"b", b}}, anc); err != nil || len(doms) != 0 {
+	if doms, err := Reconcile([]RemoteLog{{"a", a}, {"b", b}}, anc, false); err != nil || len(doms) != 0 {
 		t.Fatalf("unrelated lineages must conflict: doms=%v err=%v", doms, err)
 	}
 
 	// A frozen lineage one remote pins that the other's tips do not contain.
 	a = mkLog("", ev("created_100", "aaa"), ev("created_200", "tip"))
 	b = mkLog("", ev("created_100", "xxx"), ev("created_200", "tip"))
-	if doms, _ := Reconcile([]RemoteLog{{"a", a}, {"b", b}}, anc); len(doms) != 0 {
+	if doms, _ := Reconcile([]RemoteLog{{"a", a}, {"b", b}}, anc, false); len(doms) != 0 {
 		t.Fatal("differing frozen lineages must conflict")
 	}
 
@@ -203,6 +203,40 @@ func TestPickWinner(t *testing.T) {
 	}
 	if w := pickWinner([]RemoteLog{shallow, deep}, depth); w.Remote != "zz-deep" {
 		t.Fatalf("journal depth must beat name: %q", w.Remote)
+	}
+}
+
+func TestReconcileTagObjectsAreExact(t *testing.T) {
+	// Two different annotated tag objects at the SAME commit: ancestry
+	// would peel both to that commit and call them mutually contained,
+	// silently merging a genuine disagreement. Tag reconciliation must
+	// compare object identity only.
+	anc := func(a, b string) (bool, error) { return true, nil } // the peeled commits are related
+	a := mkLog("", ev("created_100", "tag-obj-one"))
+	b := mkLog("", ev("created_100", "tag-obj-two"))
+	doms, err := Reconcile([]RemoteLog{{"a", a}, {"b", b}}, anc, true)
+	if err != nil || len(doms) != 0 {
+		t.Fatalf("divergent annotated tags must conflict: doms=%v err=%v", doms, err)
+	}
+
+	// A stale tag view merges without ancestry: lineage tips never move,
+	// so its tips match the fuller view exactly.
+	stale := mkLog("", ev("created_100", "obj-x"))
+	full := mkLog("j", ev("created_100", "obj-x"), ev("created_200", "obj-y"))
+	doms, err = Reconcile([]RemoteLog{{"stale", stale}, {"full", full}}, anc, true)
+	if err != nil || len(doms) != 1 || doms[0].Remote != "full" {
+		t.Fatalf("stale tag view must merge exactly: doms=%v err=%v", doms, err)
+	}
+
+	// A missed retag-then-delete still merges: rule 1 passes exactly, and
+	// the tombstone tolerance may then use peeled ancestry ("obj-x died
+	// no later than obj-y").
+	anc2 := fakeAncestry(map[[2]string]bool{{"obj-x", "obj-y"}: true})
+	staleDel := mkLog("", ev("created_100", "obj-x"), ev("deleted_150", "obj-x"))
+	fullDel := mkLog("j", ev("created_100", "obj-x"), ev("created_160", "obj-y"), ev("deleted_200", "obj-y"))
+	doms, err = Reconcile([]RemoteLog{{"staleDel", staleDel}, {"fullDel", fullDel}}, anc2, true)
+	if err != nil || len(doms) != 1 || doms[0].Remote != "fullDel" {
+		t.Fatalf("missed retag-then-delete must merge: doms=%v err=%v", doms, err)
 	}
 }
 

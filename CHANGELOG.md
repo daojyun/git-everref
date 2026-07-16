@@ -4,6 +4,42 @@ All notable changes to everref are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-07-16
+
+### Added
+- Tag backup (design §2.1, §7): `tags --remote <backup> on|off
+  [--source local|<remote>]` declares tag sources per backup remote; every
+  non-hook run then records tag creations, moves, and deletions in the same
+  append-only event log. A moved tag always starts a new lineage (git
+  refuses in-place updates under refs/tags/, so tags have no fast-forward),
+  annotated tag objects are preserved verbatim, and bridged tags flow
+  through the transient mirror namespace — never the repository's own
+  refs/tags/. `list` shows tag sources; `status --all` includes tags.
+- `expire` (design §12): purely local housekeeping — deletes named local
+  branches only after a read-only check confirms their tips are contained
+  in the active lineage on every configured backup remote; always prunes
+  transient mirror refs; `--before` ('6 months ago', a date, or unix
+  seconds) prunes old background logs. Refuses the current branch, bridged
+  refs, unprotected branches, and anything it cannot verify.
+- Man pages (`everref.1`, `git-everref.1` — `git help everref` works once
+  installed) and a `make install` target that places the binary, the
+  git-everref link, and the man pages under `~/.local` (PREFIX
+  overridable). Shell completions documented (`everref completion`).
+
+### Fixed
+- `expire` deletes with an old-value guard (`update-ref -d <ref> <tip>`),
+  so a branch that moves between verification and deletion is refused
+  atomically instead of deleted at an unverified tip; and it refuses
+  branches checked out in *any* worktree, matching the protection
+  `git branch -d` enforces but raw ref deletion would bypass.
+- Multi-remote reconciliation compares tag lineages by exact object
+  identity: two different annotated tag objects at the same commit now
+  conflict (exit 3) instead of silently merging through commit-peeled
+  ancestry.
+- A tag whose name uses a reserved component warns once per run instead of
+  failing every run until renamed; a run targeting explicit refs no longer
+  sweeps all tag sources (default, `--all`, and timer runs still do).
+
 ## [0.3.0] - 2026-07-15
 
 ### Added

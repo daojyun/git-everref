@@ -17,10 +17,7 @@ account. It runs as your normal user (**no `sudo`**), stores its settings in git
 own configuration, and leaves no trace when removed. Because it is named `everref`,
 you can invoke it as `git everref …`. See [design.md](design.md) for the reasoning.
 
-> **Status.** This manual describes the complete tool. Everything except tag
-> backup and `expire` (§11) is implemented — the core engine, `restore`, and
-> the hook/timer triggers of §6; the rest is on the roadmap in the
-> [README](../README.md).
+> **Status.** Everything this manual describes is implemented.
 
 ---
 
@@ -47,15 +44,17 @@ have.
 ```bash
 go install github.com/daojyun/everref@latest      # straight onto ~/go/bin
 
-# or from a checkout:
-make build && install -Dm755 everref ~/.local/bin/everref
+# or from a checkout — binary, git-everref link, and man pages in one go:
+make install                                      # into ~/.local by default
 ```
 
-Invoke as `everref …`; to use it as a git subcommand (`git everref …`), also
-link it as `git-everref` somewhere on your PATH:
+Invoke as `everref …` or as a git subcommand (`git everref …`); `git help
+everref` opens the man page once installed. Shell completions come from the
+binary itself:
 
 ```bash
-ln -s ~/.local/bin/everref ~/.local/bin/git-everref
+everref completion bash > ~/.local/share/bash-completion/completions/everref
+everref completion zsh; everref completion fish   # for other shells
 ```
 
 ---

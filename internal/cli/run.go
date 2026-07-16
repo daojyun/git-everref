@@ -99,6 +99,17 @@ func newRunCmd(o *options) *cobra.Command {
 						}
 					}
 				}
+				// Tag sources are per backup remote, not per branch:
+				// whole-repository runs (default, --all, timers) handle
+				// them; a run targeting explicit refs stays targeted, and
+				// hook runs skip them — no git hook fires on tag activity.
+				if trigger == "" && (all || schedule != "" || len(args) == 0) {
+					for _, backupRemote := range cfg.TagBackupRemotes() {
+						for _, source := range cfg.TagSources[backupRemote] {
+							failed += printTagResults(o, backupRemote, source, engine.BackupTags(backupRemote, source))
+						}
+					}
+				}
 				if failed == 0 && !o.dryRun {
 					if p := lastRunLog(g); p != "" {
 						_ = os.Remove(p) // a success clears the stale-failure marker (design §9)
@@ -203,6 +214,41 @@ func (o *options) spawnDetached() error {
 	child.Env = append(os.Environ(), "EVERREF_DETACHED_LOG="+logPath)
 	child.SysProcAttr = detachAttr()
 	return child.Start()
+}
+
+// printTagResults reports one tag source's results: changes line by line,
+// the quiet majority as one summary, and the failure count back to the
+// caller.
+func printTagResults(o *options, remote, source string, results []backup.Result) (failed int) {
+	unchanged := 0
+	for _, r := range results {
+		if r.Warning {
+			fmt.Fprintf(o.stderr, "warning: [tag %s] %v\n", r.Ref.Name, r.Err)
+			continue
+		}
+		if r.Err != nil {
+			failed++
+		}
+		switch r.Outcome {
+		case backup.OutcomeUpToDate, backup.OutcomeGone, backup.OutcomeNeverSeen:
+			unchanged++
+			continue
+		case backup.OutcomeRetagged:
+			would := ""
+			if r.Planned {
+				would = "would "
+			}
+			fmt.Fprintf(o.stdout, "%-14s %-30s [%sre-tagged] %s -> %s\n", "[tag "+r.Ref.Name+"]", r.Event, would, shortOID(r.NewOID), r.Remote)
+			fmt.Fprintf(o.stderr, "warning: [tag %s] moved; %s records the new target and %s is frozen at %s (nothing was lost)\n",
+				r.Ref.Name, r.Event, r.Frozen, shortOID(r.OldOID))
+		default:
+			printRunResult(o.stdout, o.stderr, r, o.quiet)
+		}
+	}
+	if unchanged > 0 && !o.quiet {
+		fmt.Fprintf(o.stdout, "%-14s %d tag(s) up to date -> %s\n", "[tags "+source+"]", unchanged, remote)
+	}
+	return failed
 }
 
 func printRunResult(out, errw io.Writer, r backup.Result, quiet bool) {

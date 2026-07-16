@@ -270,6 +270,11 @@ When more than one backup remote is linked, `restore` reads the event log from
   same-second bursts bump event names ahead of the wall clock (§5), so an
   equal timestamp proves nothing. A conflict caused by that ambiguity is
   transient — the next run records the current state and heals it.
+  For tags the comparison is exact object identity, with no ancestry
+  tolerance: a tag lineage's tip never moves, so a stale view's tips always
+  match a fuller view's exactly — and ancestry would peel tag objects to
+  their commits, silently merging two *different* tag objects that annotate
+  the same commit, which is precisely a disagreement worth aborting over.
   Journals take no part in this comparison: each backup remote carries its own
   observation chain, and a remote linked later legitimately starts a fresh one,
   so differing journals are expected and prove nothing. Reconciliation judges

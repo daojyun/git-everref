@@ -65,7 +65,7 @@ the complete tool; features land in this order:
 | v0.1 | Core engine: `add`, `rm`, `list`, `run`, `status`, `log`, `reset`; local and bridged branches; journals; concurrent-clone safety | **done** |
 | v0.2 | `restore`, `restore --at`, multi-remote reconciliation — the log proves itself | **done** |
 | v0.3 | Trigger reconciler: `--trigger` git hooks, `--schedule` systemd user timers | **done** |
-| v0.4 | Tag backup (`tags` command), `expire`, man page, shell completions | planned |
+| v0.4 | Tag backup (`tags` command), `expire`, man page, shell completions | **done** |
 
 ## Install
 
@@ -78,8 +78,7 @@ go install github.com/daojyun/everref@latest
 Or from a checkout:
 
 ```bash
-make build && install -Dm755 everref ~/.local/bin/everref
-ln -s ~/.local/bin/everref ~/.local/bin/git-everref   # enables `git everref …`
+make install   # binary, git-everref link, and man pages into ~/.local
 ```
 
 ## Quick start

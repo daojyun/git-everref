@@ -27,6 +27,7 @@ const (
 	OutcomeFastForwarded         // active lineage advanced
 	OutcomeDiverged              // history rewritten; new lineage, old frozen
 	OutcomeRegressed             // tip moved back to an ancestor; journal only
+	OutcomeRetagged              // a tag moved: new lineage, old one frozen
 	OutcomeDeleted               // tombstone written
 	OutcomeGone                  // absent, and its deletion is already recorded
 	OutcomeNeverSeen             // protected but absent, nothing recorded yet
@@ -44,6 +45,10 @@ type Result struct {
 	NewOID  string
 	Fetched bool // a bridged tip was actually refreshed from its source
 	Planned bool // true when produced without writing (plan mode / dry run)
+	// Warning marks a skip that is advice, not failure — e.g. a tag whose
+	// name uses a reserved component: it cannot be backed up, but it must
+	// not fail every run until someone renames it.
+	Warning bool
 	Err     error
 }
 

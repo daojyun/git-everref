@@ -33,6 +33,11 @@ func newListCmd(o *options) *cobra.Command {
 						strings.Join(p.Triggers, ","),
 						p.Schedule)
 				}
+				for _, r := range cfg.TagBackupRemotes() {
+					for _, source := range cfg.TagSources[r] {
+						fmt.Fprintf(o.stdout, "tags\t%s\t%s\n", r, source)
+					}
+				}
 				return nil
 			}
 			if len(cfg.Refs) == 0 {
@@ -49,6 +54,9 @@ func newListCmd(o *options) *cobra.Command {
 					strings.Join(p.Remotes, ", "),
 					dashIfEmpty(strings.Join(p.Triggers, ", ")),
 					dashIfEmpty(p.Schedule))
+			}
+			for _, r := range cfg.TagBackupRemotes() {
+				fmt.Fprintf(w, "tags (%s)\t%s\t-\t-\n", strings.Join(cfg.TagSources[r], ", "), r)
 			}
 			return w.Flush()
 		},

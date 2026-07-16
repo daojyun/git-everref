@@ -310,6 +310,53 @@ func (g *Git) CheckRefFormat(ref string) error {
 	return nil
 }
 
+// ForEachRef lists local refs matching the patterns, as ref name → oid.
+func (g *Git) ForEachRef(patterns ...string) (map[string]string, error) {
+	args := append([]string{"for-each-ref", "--format=%(objectname) %(refname)"}, patterns...)
+	out, err := g.run("", nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	refs := make(map[string]string)
+	for _, line := range strings.Split(out, "\n") {
+		oid, ref, found := strings.Cut(strings.TrimSpace(line), " ")
+		if found {
+			refs[ref] = oid
+		}
+	}
+	return refs, nil
+}
+
+// DeleteRef removes one local ref.
+func (g *Git) DeleteRef(ref string) error {
+	_, err := g.run("", nil, "update-ref", "-d", ref)
+	return err
+}
+
+// DeleteRefGuarded removes one local ref atomically, only if it still
+// points at old — git refuses the deletion when the ref moved after the
+// caller verified it.
+func (g *Git) DeleteRefGuarded(ref, old string) error {
+	_, err := g.run("", nil, "update-ref", "-d", ref, old)
+	return err
+}
+
+// WorktreeBranches returns the fully qualified refs checked out in any
+// worktree of the repository (detached worktrees contribute nothing).
+func (g *Git) WorktreeBranches() (map[string]bool, error) {
+	out, err := g.run("", nil, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	branches := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if ref, ok := strings.CutPrefix(strings.TrimSpace(line), "branch "); ok {
+			branches[ref] = true
+		}
+	}
+	return branches, nil
+}
+
 // Remotes lists the repository's configured remote names.
 func (g *Git) Remotes() ([]string, error) {
 	out, err := g.run("", nil, "remote")

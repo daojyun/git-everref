@@ -92,14 +92,23 @@ type Ancestry func(a, b string) (bool, error)
 //     distortion and clock skew land; the resulting conflict is transient
 //     and heals on the next run.
 //
+// For tag refs, exactTips must be set: a tag lineage's tip never moves, so
+// a stale view's tips always match a fuller view's exactly — and ancestry
+// would peel tag objects to their commits, silently merging two *different*
+// tag objects that annotate the same commit. Exact object identity is the
+// only containment a tag deserves.
+//
 // The last rule compares observation times across remotes; §13's sane-clock
 // assumption applies. Cost is O(|a|·|b|) ancestry checks per direction —
 // fine for the two or three backup remotes a repository realistically has.
-func subsetOf(a, b *eventlog.Log, anc Ancestry) (bool, error) {
+func subsetOf(a, b *eventlog.Log, anc Ancestry, exactTips bool) (bool, error) {
 	containedIn := func(oid string) (bool, error) {
 		for j := range b.Events {
 			if b.Events[j].OID == oid {
 				return true, nil
+			}
+			if exactTips {
+				continue
 			}
 			ok, err := anc(oid, b.Events[j].OID)
 			if err != nil || ok {
@@ -151,7 +160,8 @@ func subsetOf(a, b *eventlog.Log, anc Ancestry) (bool, error) {
 
 // Reconcile returns every remote whose log contains all the others'
 // (design §6.1). An empty result means the remotes genuinely conflict.
-func Reconcile(logs []RemoteLog, anc Ancestry) ([]RemoteLog, error) {
+// exactTips must be set for tag refs (see subsetOf).
+func Reconcile(logs []RemoteLog, anc Ancestry, exactTips bool) ([]RemoteLog, error) {
 	var dominators []RemoteLog
 	for i := range logs {
 		dominates := true
@@ -159,7 +169,7 @@ func Reconcile(logs []RemoteLog, anc Ancestry) ([]RemoteLog, error) {
 			if i == j {
 				continue
 			}
-			ok, err := subsetOf(logs[j].Log, logs[i].Log, anc)
+			ok, err := subsetOf(logs[j].Log, logs[i].Log, anc, exactTips)
 			if err != nil {
 				return nil, err
 			}
@@ -297,7 +307,7 @@ func (r *Restorer) plan(c string, rp refpath.RefPath) (Item, *Conflict) {
 	for _, remote := range r.Remotes {
 		logs = append(logs, RemoteLog{remote, r.snaps[remote].Get(c)})
 	}
-	dominators, err := Reconcile(logs, r.ancestry)
+	dominators, err := Reconcile(logs, r.ancestry, rp.Kind == refpath.Tag)
 	if err != nil {
 		item.Status, item.Note = StatusFailed, err.Error()
 		return item, nil

@@ -52,6 +52,21 @@ func newStatusCmd(o *options) *cobra.Command {
 					return err
 				}
 			}
+			if all {
+				for _, backupRemote := range cfg.TagBackupRemotes() {
+					for _, source := range cfg.TagSources[backupRemote] {
+						results := engine.BackupTags(backupRemote, source)
+						if porcelain {
+							for _, r := range results {
+								fmt.Fprintf(o.stdout, "%s\t%s\t%s\t%s\t%s\n",
+									r.Ref.Canonical(), r.Remote, statusToken(r), r.Event, r.NewOID)
+							}
+							continue
+						}
+						failed += printTagResults(o, backupRemote, source, results)
+					}
+				}
+			}
 			if failed > 0 {
 				return failuref("%d ref(s) could not be checked", failed)
 			}
@@ -75,6 +90,8 @@ func statusToken(r backup.Result) string {
 		return "diverged"
 	case backup.OutcomeRegressed:
 		return "regressed"
+	case backup.OutcomeRetagged:
+		return "retagged"
 	case backup.OutcomeDeleted:
 		return "delete-pending"
 	case backup.OutcomeGone:

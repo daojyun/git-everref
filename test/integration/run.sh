@@ -363,6 +363,130 @@ c=$?
 set -e
 assert_eq "$c" 0 "different-tip tombstones merge, no false conflict (output: $out)"
 
+# ---------------------------------------------------------------- tags
+tag_events() { # tag-canonical-dir pattern-suffix
+  git_test -C backup.git for-each-ref "refs/tags/everref/$1" --format='%(refname)' | wc -l
+}
+
+t "local tags are backed up: annotated object preserved, lightweight too"
+git_test -C work tag -a t-annot -m "annotated tag"
+git_test -C work tag t-light
+(cd work && ev tags --remote backup on >/dev/null)
+(cd work && ev run >/dev/null 2>&1)
+ANNOT_OID=$(git_test -C work rev-parse refs/tags/t-annot)  # the tag object
+assert_eq "$(tag_events 'tags/t-annot/created_*')" 1 "annotated tag lineage"
+assert_eq "$(git_test -C backup.git rev-parse "$(git_test -C backup.git for-each-ref 'refs/tags/everref/tags/t-annot/created_*' --format='%(refname)')")" "$ANNOT_OID" "tag object itself recorded"
+assert_eq "$(tag_events 'tags/t-light/created_*')" 1 "lightweight tag lineage"
+record "$(git_test -C work rev-parse refs/tags/t-annot^{commit})"
+
+t "a moved tag freezes the old lineage; a deleted tag gets a tombstone"
+git_test -C work tag -f t-light HEAD~1 >/dev/null 2>&1
+(cd work && ev run >/dev/null 2>&1)
+assert_eq "$(tag_events 'tags/t-light/created_*')" 2 "re-tag starts a new lineage"
+git_test -C work tag -d t-annot >/dev/null
+(cd work && ev run >/dev/null 2>&1)
+assert_eq "$(tag_events 'tags/t-annot/deleted_*')" 1 "deleted tag tombstoned"
+
+t "bridged tags flow through the mirror namespace, never local refs/tags"
+git_test -C srcwork tag up-tag
+git_test -C srcwork push -q ../src.git up-tag
+git_test -C src.git update-ref refs/heads/main "$(git_test -C srcwork rev-parse main)" 2>/dev/null || true
+(cd work && ev tags --remote backup on --source origin >/dev/null)
+(cd work && ev run >/dev/null 2>&1)
+assert_eq "$(tag_events 'remotes/origin/tags/up-tag/created_*')" 1 "bridged tag lineage"
+if git_test -C work rev-parse --verify --quiet refs/tags/up-tag >/dev/null; then
+  fail "bridged tag leaked into local refs/tags"
+fi
+record "$(git_test -C srcwork rev-parse up-tag^{commit} 2>/dev/null || git_test -C srcwork rev-parse up-tag)"
+
+t "restore materialises tags and never overwrites a different one"
+git_test clone -q backup.git restored-tags 2>/dev/null
+(cd restored-tags && ev restore --remote origin --tags --include-deleted >/dev/null 2>&1)
+assert_eq "$(git_test -C restored-tags rev-parse refs/tags/t-annot)" "$ANNOT_OID" "annotated tag restored intact"
+git_test -C work tag t-conflict HEAD~1
+(cd work && ev run >/dev/null 2>&1)
+# Occupy the name locally with a guaranteed-different object (the annotated
+# tag object itself, never equal to t-conflict's commit).
+git_test -C restored-tags tag t-conflict refs/tags/t-annot
+err=$(cd restored-tags && ev restore --remote origin --tags 2>&1 >/dev/null) || true
+assert_contains "$err" "not overwritten" "existing different tag skipped with a warning"
+
+t "divergent annotated tags across backup remotes conflict, never merge"
+git_test init -q --bare backup-t2.git
+git_test -C work remote add backup-t2 ../backup-t2.git
+DIVERGE_C=$(git_test -C work rev-parse HEAD~2)
+git_test -C work tag -a t-div -m "annotation one" "$DIVERGE_C"
+(cd work && ev run >/dev/null 2>&1)                 # records object ONE on backup
+OBJ1=$(git_test -C work rev-parse refs/tags/t-div)
+git_test -C work tag -d t-div >/dev/null
+git_test -C work tag -a t-div -m "annotation two" "$DIVERGE_C"
+git_test -C work push -q ../backup-t2.git "refs/tags/t-div:refs/tags/everref/tags/t-div/created_9999999999"
+git_test clone -q backup.git restored-div 2>/dev/null
+git_test -C restored-div remote add b2 ../backup-t2.git
+git_test -C restored-div config everref.heads/placeholder.remote origin
+git_test -C restored-div config --add everref.heads/placeholder.remote b2
+set +e
+(cd restored-div && ev restore --tags >/dev/null 2>&1); c=$?
+set -e
+assert_eq "$c" 3 "different tag objects at one commit must conflict"
+git_test -C work tag -d t-div >/dev/null
+(cd work && ev run >/dev/null 2>&1)
+git_test -C work remote remove backup-t2
+
+t "a reserved-component tag name warns without failing the run"
+git_test -C work tag tools/journal
+set +e
+err=$(cd work && ev run 2>&1 >/dev/null); c=$?
+set -e
+assert_eq "$c" 0 "reserved tag name must not fail the run"
+assert_contains "$err" "reserved component" "reserved tag warned about"
+git_test -C work tag -d tools/journal >/dev/null
+
+t "a targeted run skips tag sources; a default run includes them"
+git_test -C work tag t-scope
+(cd work && ev run feature >/dev/null 2>&1)
+assert_eq "$(tag_events 'tags/t-scope/created_*')" 0 "explicit-ref run stayed targeted"
+(cd work && ev run >/dev/null 2>&1)
+assert_eq "$(tag_events 'tags/t-scope/created_*')" 1 "default run covers tags"
+record "$(git_test -C work rev-parse t-scope^{commit} 2>/dev/null || git_test -C work rev-parse t-scope)"
+
+t "tags off stops tag processing"
+(cd work && ev tags --remote backup off >/dev/null)
+assert_eq "$(git_test -C work config --get-all everref-remote.backup.tags | wc -l)" 0 "tag config gone"
+
+t "expire deletes only fully-backed-up local branches"
+git_test -C work branch expendable
+(cd work && ev add expendable --remote backup >/dev/null && ev run expendable >/dev/null)
+EXP_TIP=$(tip work expendable)
+record "$EXP_TIP"
+(cd work && ev expire expendable >/dev/null)
+if git_test -C work rev-parse --verify --quiet refs/heads/expendable >/dev/null; then
+  fail "expire did not delete the backed-up branch"
+fi
+git_test -C work branch not-backed
+(cd work && ev add not-backed --remote backup >/dev/null)
+git_test -C work commit -q --allow-empty -m bump
+git_test -C work branch -q -f not-backed HEAD
+set +e
+(cd work && ev expire not-backed >/dev/null 2>&1); c=$?
+set -e
+assert_eq "$c" 1 "expire refuses a branch whose tip is not recorded"
+git_test -C work rev-parse --verify --quiet refs/heads/not-backed >/dev/null || fail "refused branch was deleted anyway"
+git_test -C work branch -q -D not-backed
+(cd work && ev rm not-backed >/dev/null 2>&1) || true
+
+t "expire --before prunes mirror refs and old logs"
+mkdir -p "$WORKDIR/work/.git/everref/logs"
+touch -d '400 days ago' "$WORKDIR/work/.git/everref/logs/run-old.log"
+touch "$WORKDIR/work/.git/everref/logs/run-new.log"
+(cd work && ev expire --before '1 year ago' >/dev/null)
+[ -f "$WORKDIR/work/.git/everref/logs/run-old.log" ] && fail "old log not pruned"
+[ -f "$WORKDIR/work/.git/everref/logs/run-new.log" ] || fail "recent log pruned"
+assert_eq "$(git_test -C work for-each-ref 'refs/everref/mirror' --format='%(refname)' | wc -l)" 0 "mirror refs pruned"
+
+t "shell completion generates"
+ev completion bash >/dev/null || fail "bash completion failed"
+
 # ---------------------------------------------------------------- triggers
 active_ref() { # branch -> newest created_ event ref on the backup
   git_test -C backup.git for-each-ref "refs/heads/everref/heads/$1/*" --format='%(refname)' | grep '/created_' | sort -t_ -k2 -n | tail -1

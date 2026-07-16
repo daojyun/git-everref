@@ -24,6 +24,20 @@ type Protected struct {
 // Config is the parsed everref configuration of one repository.
 type Config struct {
 	Refs []*Protected // sorted by canonical path
+	// TagSources maps a backup remote to the tag sources backed up to it:
+	// "local" for the repository's own tags, or a fetch remote's name to
+	// bridge that remote's tags (design §7).
+	TagSources map[string][]string
+}
+
+// TagBackupRemotes returns the backup remotes with tag sources, sorted.
+func (c *Config) TagBackupRemotes() []string {
+	var out []string
+	for r := range c.TagSources {
+		out = append(out, r)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Get returns the entry for a canonical path, or nil.
@@ -47,8 +61,23 @@ func Parse(entries [][2]string, resolve func(sub string) (refpath.RefPath, error
 	}
 	byCanonical := make(map[string]*acc)
 
+	tagSources := map[string][]string{}
 	for _, kv := range entries {
 		key, value := kv[0], kv[1]
+		if rest, ok := strings.CutPrefix(key, "everref-remote."); ok {
+			i := strings.LastIndex(rest, ".")
+			if i <= 0 || rest[i+1:] != "tags" {
+				return nil, fmt.Errorf("config key %q: everref-remote sections carry only a repeatable `tags` key", key)
+			}
+			if value == "" {
+				return nil, fmt.Errorf("[everref-remote %q] has an empty tags value; use `local` or a fetch remote's name", rest[:i])
+			}
+			backup := rest[:i]
+			if !contains(tagSources[backup], value) {
+				tagSources[backup] = append(tagSources[backup], value)
+			}
+			continue
+		}
 		rest, ok := strings.CutPrefix(key, "everref.")
 		if !ok {
 			continue
@@ -106,7 +135,7 @@ func Parse(entries [][2]string, resolve func(sub string) (refpath.RefPath, error
 		}
 	}
 
-	cfg := &Config{}
+	cfg := &Config{TagSources: tagSources}
 	for _, a := range byCanonical {
 		cfg.Refs = append(cfg.Refs, a.p)
 	}
@@ -131,7 +160,40 @@ func Load(g *gitx.Git, resolve func(sub string) (refpath.RefPath, error)) (*Conf
 	if err != nil {
 		return nil, err
 	}
-	return Parse(entries, resolve)
+	remoteEntries, err := g.ConfigGetRegexp(`^everref-remote\.`)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(append(entries, remoteEntries...), resolve)
+}
+
+// TagsOn adds a tag source to a backup remote's config.
+func TagsOn(g *gitx.Git, cfg *Config, backup, source string) error {
+	if contains(cfg.TagSources[backup], source) {
+		return nil
+	}
+	return g.ConfigAdd("everref-remote."+backup+".tags", source)
+}
+
+// TagsOff drops one tag source (or, with source empty, all of them) from a
+// backup remote's config.
+func TagsOff(g *gitx.Git, cfg *Config, backup, source string) error {
+	if source == "" {
+		return g.ConfigRemoveSection("everref-remote." + backup)
+	}
+	if err := g.ConfigUnsetValue("everref-remote."+backup+".tags", source); err != nil {
+		return err
+	}
+	remaining := 0
+	for _, s := range cfg.TagSources[backup] {
+		if s != source {
+			remaining++
+		}
+	}
+	if remaining == 0 {
+		return g.ConfigRemoveSection("everref-remote." + backup)
+	}
+	return nil
 }
 
 func key(canonical, field string) string {
