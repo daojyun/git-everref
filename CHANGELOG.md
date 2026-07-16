@@ -4,6 +4,47 @@ All notable changes to everref are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-07-15
+
+### Added
+- Trigger reconciler (design §8): `add --trigger post-commit|pre-push`
+  installs a clearly-marked block in the repository's effective hooks
+  directory (`core.hooksPath` respected; existing hook content preserved,
+  non-shell hooks refused with the block printed for manual merging), and
+  `add --schedule <calendar>` maintains a systemd user timer/service pair
+  per distinct cadence, validated with `systemd-analyze calendar`.
+  Artifacts are derived state: every everref invocation — even read-only
+  `list` — reconciles them against config, healing drift; removing the
+  last declaration that needs a mechanism removes the mechanism; `reset`
+  removes everything.
+- Hook-triggered runs are detached and backgrounded: the developer's git
+  command returns immediately, output lands under `.git/everref/logs/`, a
+  failure is persisted to `.git/everref/last-run.log` and surfaced on the
+  next foreground command, and any successful run clears it.
+- `run --trigger <event>` backs up the event-relevant branches
+  (post-commit: the current branch if marked; pre-push: the pushed
+  branches, falling back to all marked ones); `run --schedule <expr>`
+  backs up the branches carrying exactly that cadence. A timer firing for
+  a deleted repository or a dropped cadence removes its own units.
+- `rm --trigger <event>` / `rm --schedule` drop a single declaration.
+
+### Fixed
+- The hook-neutralising override every internal git call carries is no
+  longer read back as the user's `core.hooksPath` when resolving the
+  hooks directory.
+- Read-only commands (`list`, `status`, `log`) degrade a reconciliation
+  failure — e.g. a hook file needing manual attention — to a warning
+  instead of aborting; mutating commands still insist.
+- Unit rendering refuses control characters in the repository path, binary
+  path, and calendar expression, closing a directive-injection hole a
+  newline-bearing path could open.
+- A repository moved on disk retires the units generated under its old
+  path at its next everref command, via a small unit-name ledger under
+  `.git/everref/` (design §8.3's repair promise, now actually kept).
+- Symlinked and directory hooks are refused with the printed block instead
+  of being silently replaced or failing with a raw error; `last-run.log`
+  writes and clears are serialised under the run lock.
+
 ## [0.2.0] - 2026-07-15
 
 ### Added

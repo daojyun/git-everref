@@ -98,13 +98,19 @@ func New(dir string, overrides []string) *Git {
 }
 
 func (g *Git) run(stdin string, extraEnv []string, args ...string) (string, error) {
+	return g.runOpt(true, stdin, extraEnv, args...)
+}
+
+func (g *Git) runOpt(neutraliseHooks bool, stdin string, extraEnv []string, args ...string) (string, error) {
 	full := make([]string, 0, len(args)+2*len(g.Overrides)+2)
 	for _, o := range g.Overrides {
 		full = append(full, "-c", o)
 	}
 	// Internal invocations must never fire the user's hooks: everref's own
 	// pushes would otherwise re-trigger pre-push (design §8.1).
-	full = append(full, "-c", "core.hooksPath=/dev/null")
+	if neutraliseHooks {
+		full = append(full, "-c", "core.hooksPath=/dev/null")
+	}
 	full = append(full, args...)
 	env := append([]string{"EVERREF_INTERNAL=1"}, extraEnv...)
 	if g.Trace != nil {
@@ -340,6 +346,41 @@ func (g *Git) GitCommonDir() (string, error) {
 	return filepath.Clean(p), nil
 }
 
+// ConfigGet returns a single config value; ok is false when unset.
+func (g *Git) ConfigGet(key string) (string, bool, error) {
+	out, err := g.run("", nil, "config", "--get", key)
+	if err != nil {
+		if code, is := exitCode(err); is && code == 1 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return strings.TrimSpace(out), true, nil
+}
+
+// HooksPathConfig returns the user's core.hooksPath. It must bypass the
+// hook-neutralising -c override every internal invocation carries, or the
+// override itself would be read back as the answer.
+func (g *Git) HooksPathConfig() (string, bool, error) {
+	out, err := g.runOpt(false, "", nil, "config", "--get", "core.hooksPath")
+	if err != nil {
+		if code, is := exitCode(err); is && code == 1 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return strings.TrimSpace(out), true, nil
+}
+
+// Toplevel returns the working tree's top-level directory.
+func (g *Git) Toplevel() (string, error) {
+	out, err := g.run("", nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
 // ConfigGetRegexp returns key/value pairs for config keys matching the
 // pattern; no matches is not an error.
 func (g *Git) ConfigGetRegexp(pattern string) ([][2]string, error) {
@@ -364,6 +405,23 @@ func (g *Git) ConfigGetRegexp(pattern string) ([][2]string, error) {
 // ConfigAdd appends a value to a multi-valued key in the repository config.
 func (g *Git) ConfigAdd(key, value string) error {
 	_, err := g.run("", nil, "config", "--local", "--add", key, value)
+	return err
+}
+
+// ConfigSet sets a single-valued key, replacing any existing values.
+func (g *Git) ConfigSet(key, value string) error {
+	_, err := g.run("", nil, "config", "--local", "--replace-all", key, value)
+	return err
+}
+
+// ConfigUnsetKey removes every value of key; a missing key is not an error.
+func (g *Git) ConfigUnsetKey(key string) error {
+	_, err := g.run("", nil, "config", "--local", "--unset-all", key)
+	if err != nil {
+		if code, is := exitCode(err); is && code == 5 {
+			return nil
+		}
+	}
 	return err
 }
 

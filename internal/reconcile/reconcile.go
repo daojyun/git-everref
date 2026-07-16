@@ -1,0 +1,77 @@
+// Package reconcile keeps the derived trigger artifacts — hook blocks in
+// the repository's hooks directory and systemd user units — in sync with
+// the declarative config (design §8). The desired artifact set is a pure
+// function of config; reconciliation is a set difference, idempotent, and
+// runs at the start of every everref invocation, so drift repairs itself.
+package reconcile
+
+import (
+	"fmt"
+	"sort"
+
+	"github.com/daojyun/everref/internal/gitcfg"
+	"github.com/daojyun/everref/internal/gitx"
+	"github.com/daojyun/everref/internal/refpath"
+)
+
+// Desired is the artifact set a config calls for.
+type Desired struct {
+	HookEvents []string // hook files that need a managed block
+	Schedules  []string // distinct calendar expressions needing a timer
+}
+
+// Desire computes the desired artifacts from config alone. Hook triggers
+// only ever apply to local branches (design §2.1).
+func Desire(cfg *gitcfg.Config) Desired {
+	events := map[string]bool{}
+	schedules := map[string]bool{}
+	for _, p := range cfg.Refs {
+		if p.Path.Remote == "" && p.Path.Kind == refpath.Branch {
+			for _, t := range p.Triggers {
+				events[t] = true
+			}
+		}
+		if p.Schedule != "" {
+			schedules[p.Schedule] = true
+		}
+	}
+	return Desired{HookEvents: sortedKeys(events), Schedules: sortedKeys(schedules)}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Options control one reconciliation pass.
+type Options struct {
+	DryRun bool
+	// Exe is the everref binary the artifacts invoke; usually
+	// os.Executable(). Fixed content otherwise — nothing from config
+	// values is ever embedded beyond the validated calendar expression.
+	Exe string
+	// Report receives one line per change made (or planned, in dry-run).
+	Report func(format string, a ...any)
+}
+
+func (o Options) report(format string, a ...any) {
+	if o.Report != nil {
+		o.Report(format, a...)
+	}
+}
+
+// Sync repairs any drift between config and the derived artifacts.
+func Sync(g *gitx.Git, cfg *gitcfg.Config, opt Options) error {
+	des := Desire(cfg)
+	if err := syncHooks(g, des.HookEvents, opt); err != nil {
+		return fmt.Errorf("reconciling hooks: %w", err)
+	}
+	if err := syncUnits(g, des.Schedules, opt); err != nil {
+		return fmt.Errorf("reconciling timers: %w", err)
+	}
+	return nil
+}

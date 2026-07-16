@@ -22,6 +22,10 @@ func newStatusCmd(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			o.warnStaleBackgroundFailure(g)
+			if err := o.syncUnderLock(g, cfg); err != nil {
+				return err
+			}
 			items, err := selectProtected(g, cfg, res, args, all)
 			if err != nil {
 				return err

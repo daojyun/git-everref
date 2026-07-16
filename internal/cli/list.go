@@ -21,6 +21,10 @@ func newListCmd(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			o.warnStaleBackgroundFailure(g)
+			if err := o.syncUnderLock(g, cfg); err != nil {
+				return err
+			}
 			if porcelain {
 				for _, p := range cfg.Refs {
 					fmt.Fprintf(o.stdout, "%s\t%s\t%s\t%s\n",

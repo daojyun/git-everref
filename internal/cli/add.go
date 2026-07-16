@@ -2,12 +2,16 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/daojyun/everref/internal/gitcfg"
 	"github.com/daojyun/everref/internal/lockfile"
+	"github.com/daojyun/everref/internal/reconcile"
 	"github.com/daojyun/everref/internal/refpath"
 )
 
@@ -20,14 +24,22 @@ func newAddCmd(o *options) *cobra.Command {
 		Short: "Protect local or bridged branches",
 		Long:  "Marks branches as protected so 'everref run' backs them up to the named\nbackup remotes. With no ref, the current branch is protected. A bridged\nref such as origin/main is fetched from its source remote before every\nbackup.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(triggers) > 0 || schedule != "" {
-				return usageErrorf("--trigger and --schedule land in v0.2 with the hook/timer reconciler (docs/design.md §8); for now, drive backups with 'everref run'")
+			for _, t := range triggers {
+				if t != "post-commit" && t != "pre-push" {
+					return usageErrorf("trigger %q: only post-commit and pre-push are meaningful (docs/design.md §8.1)", t)
+				}
+			}
+			if schedule != "" {
+				if err := validateSchedule(schedule); err != nil {
+					return usageErrorf("%v", err)
+				}
 			}
 			g := o.git()
 			cfg, res, err := o.loadConfig(g)
 			if err != nil {
 				return err
 			}
+			o.warnStaleBackgroundFailure(g)
 
 			available, err := g.Remotes()
 			if err != nil {
@@ -66,6 +78,9 @@ func newAddCmd(o *options) *cobra.Command {
 				if rp.Kind == refpath.Tag {
 					return usageErrorf("%s is a tag; tag backup is configured per backup remote with the 'tags' command (planned — docs/design.md §7)", rp.Display())
 				}
+				if rp.Remote != "" && len(triggers) > 0 {
+					return usageErrorf("hook triggers make no sense for the bridged branch %s — no local git command corresponds to upstream activity; give it a --schedule instead (docs/design.md §2.1)", rp.Display())
+				}
 				if err := refpath.CheckName(rp.Canonical()); err != nil {
 					return usageErrorf("cannot protect %s: %v", rp.Display(), err)
 				}
@@ -78,6 +93,25 @@ func newAddCmd(o *options) *cobra.Command {
 				paths = append(paths, rp)
 			}
 
+			// A hook everref cannot extend safely fails the add as a
+			// whole, before any config is written (design §8.1).
+			if len(triggers) > 0 {
+				hooksDir, err := reconcile.HooksDir(g)
+				if err != nil {
+					return err
+				}
+				exe, eerr := os.Executable()
+				if eerr != nil {
+					exe = "everref"
+				}
+				for _, t := range triggers {
+					path := filepath.Join(hooksDir, t)
+					if err := reconcile.CheckAppendable(path, reconcile.HookBlock(t, exe)); err != nil {
+						return failuref("%v", err)
+					}
+				}
+			}
+
 			gitDir, err := g.GitCommonDir()
 			if err != nil {
 				return err
@@ -85,25 +119,66 @@ func newAddCmd(o *options) *cobra.Command {
 			return lockfile.WithLock(gitDir+"/everref/run.lock", func() error {
 				for _, rp := range paths {
 					if o.dryRun {
-						fmt.Fprintf(o.stdout, "would protect %s -> %s\n", rp.Display(), strings.Join(remotes, ", "))
+						fmt.Fprintf(o.stdout, "would protect %s -> %s%s\n", rp.Display(), strings.Join(remotes, ", "), addSuffix(triggers, schedule))
 						continue
 					}
 					if err := gitcfg.Protect(g, cfg, rp.Canonical(), remotes); err != nil {
 						return err
 					}
+					if err := gitcfg.AddTriggers(g, cfg, rp.Canonical(), triggers); err != nil {
+						return err
+					}
+					if schedule != "" {
+						if err := gitcfg.SetSchedule(g, rp.Canonical(), schedule); err != nil {
+							return err
+						}
+					}
 					if !o.quiet {
-						fmt.Fprintf(o.stdout, "protecting %s -> %s\n", rp.Display(), strings.Join(remotes, ", "))
+						fmt.Fprintf(o.stdout, "protecting %s -> %s%s\n", rp.Display(), strings.Join(remotes, ", "), addSuffix(triggers, schedule))
 					}
 				}
-				return nil
+				fresh, err := gitcfg.Load(g, res.Resolve)
+				if err != nil {
+					return err
+				}
+				return o.reconcileNow(g, fresh)
 			})
 		},
 	}
 	cmd.Flags().StringArrayVar(&remotes, "remote", nil, "backup remote to push to (repeatable)")
-	cmd.Flags().StringArrayVar(&triggers, "trigger", nil, "git hook event that triggers a backup: post-commit | pre-push (v0.2)")
-	cmd.Flags().StringVar(&schedule, "schedule", "", "systemd calendar cadence for this branch (v0.2)")
+	cmd.Flags().StringArrayVar(&triggers, "trigger", nil, "git hook event that triggers a backup: post-commit | pre-push (repeatable)")
+	cmd.Flags().StringVar(&schedule, "schedule", "", "systemd calendar cadence for this branch (e.g. hourly, daily, *:0/15)")
 	_ = cmd.MarkFlagRequired("remote")
 	return cmd
+}
+
+// validateSchedule checks a calendar expression with systemd's own parser
+// (design §7); on a machine without systemd-analyze, the expression is
+// accepted and systemd itself becomes the arbiter when the timer loads.
+func validateSchedule(expr string) error {
+	analyze, err := exec.LookPath("systemd-analyze")
+	if err != nil {
+		return nil
+	}
+	if out, err := exec.Command(analyze, "calendar", expr).CombinedOutput(); err != nil {
+		return fmt.Errorf("%q is not a valid systemd calendar expression (checked with systemd-analyze calendar):\n%s", expr, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// addSuffix summarises the trigger declarations for add's output line.
+func addSuffix(triggers []string, schedule string) string {
+	var parts []string
+	if len(triggers) > 0 {
+		parts = append(parts, "on "+strings.Join(triggers, ", "))
+	}
+	if schedule != "" {
+		parts = append(parts, "every '"+schedule+"'")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "  (" + strings.Join(parts, "; ") + ")"
 }
 
 // verifyExists refuses to protect a ref that does not exist: a local branch

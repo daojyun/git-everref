@@ -17,11 +17,10 @@ account. It runs as your normal user (**no `sudo`**), stores its settings in git
 own configuration, and leaves no trace when removed. Because it is named `everref`,
 you can invoke it as `git everref …`. See [design.md](design.md) for the reasoning.
 
-> **Status.** This manual describes the complete tool. The core engine and
-> restore — `add`, `rm`, `list`, `run`, `status`, `log`, `restore`, `reset` —
-> are implemented; hook and timer triggers (§6), tag backup, and `expire`
-> (§11) are on the roadmap in the [README](../README.md). Until the trigger
-> reconciler lands, drive backups with `everref run`.
+> **Status.** This manual describes the complete tool. Everything except tag
+> backup and `expire` (§11) is implemented — the core engine, `restore`, and
+> the hook/timer triggers of §6; the rest is on the roadmap in the
+> [README](../README.md).
 
 ---
 

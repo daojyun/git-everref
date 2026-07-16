@@ -10,12 +10,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/daojyun/everref/internal/gitcfg"
 	"github.com/daojyun/everref/internal/gitx"
+	"github.com/daojyun/everref/internal/lockfile"
+	"github.com/daojyun/everref/internal/reconcile"
 	"github.com/daojyun/everref/internal/refpath"
 )
 
@@ -80,6 +83,83 @@ func (o *options) loadConfig(g *gitx.Git) (*gitcfg.Config, refpath.Resolver, err
 		return nil, res, usageErrorf("%v", err)
 	}
 	return cfg, res, nil
+}
+
+// reconcileNow syncs the derived trigger artifacts (hook blocks, systemd
+// units) to config — design §8 runs this at the start of every invocation.
+// The caller must hold the run lock.
+func (o *options) reconcileNow(g *gitx.Git, cfg *gitcfg.Config) error {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		exe = "everref"
+	}
+	return reconcile.Sync(g, cfg, reconcile.Options{
+		DryRun: o.dryRun,
+		Exe:    exe,
+		Report: func(f string, a ...any) { fmt.Fprintf(o.stderr, "everref: "+f+"\n", a...) },
+	})
+}
+
+// syncUnderLock is reconcileNow for read-only commands. Inspection must
+// keep working even when a hook file needs manual attention, so a
+// reconciliation failure degrades to a warning here — the next mutating
+// command will insist.
+func (o *options) syncUnderLock(g *gitx.Git, cfg *gitcfg.Config) error {
+	common, err := g.GitCommonDir()
+	if err != nil {
+		return err
+	}
+	err = lockfile.WithLock(filepath.Join(common, "everref", "run.lock"), func() error {
+		return o.reconcileNow(g, cfg)
+	})
+	if err != nil {
+		fmt.Fprintf(o.stderr, "warning: reconciliation postponed: %v\n", err)
+	}
+	return nil
+}
+
+// lastRunLog is where a failed detached run leaves its diagnosis (design §9).
+func lastRunLog(g *gitx.Git) string {
+	common, err := g.GitCommonDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(common, "everref", "last-run.log")
+}
+
+// warnStaleBackgroundFailure surfaces a failed background run on the next
+// foreground command, so a detached failure is never lost (design §9).
+func (o *options) warnStaleBackgroundFailure(g *gitx.Git) {
+	if os.Getenv("EVERREF_DETACHED_LOG") != "" {
+		return // a detached run should not warn about its predecessor
+	}
+	p := lastRunLog(g)
+	if p == "" {
+		return
+	}
+	if _, err := os.Stat(p); err == nil {
+		fmt.Fprintf(o.stderr, "warning: a background backup failed earlier; see %s (cleared by the next successful run)\n", p)
+	}
+}
+
+// persistDetachedFailure copies a failed detached run's log to
+// last-run.log; the harness set EVERREF_DETACHED_LOG when spawning us. It
+// takes the run lock so a concurrent foreground success cannot interleave
+// with the write (it may still legitimately clear the marker afterwards —
+// its success is newer information).
+func persistDetachedFailure() {
+	lp := os.Getenv("EVERREF_DETACHED_LOG")
+	if lp == "" {
+		return
+	}
+	data, err := os.ReadFile(lp)
+	if err != nil {
+		return
+	}
+	everrefDir := filepath.Dir(filepath.Dir(lp))
+	_ = lockfile.WithLock(filepath.Join(everrefDir, "run.lock"), func() error {
+		return os.WriteFile(filepath.Join(everrefDir, "last-run.log"), data, 0o666)
+	})
 }
 
 // selectProtected picks the refs a command acts on: explicit args, --all, or
@@ -196,6 +276,7 @@ func Execute(version string) int {
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "everref: %v\n", err)
+		persistDetachedFailure()
 		var coded interface{ ExitCode() int }
 		if errors.As(err, &coded) {
 			return coded.ExitCode()

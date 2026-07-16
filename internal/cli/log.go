@@ -30,6 +30,10 @@ func newLogCmd(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			o.warnStaleBackgroundFailure(g)
+			if err := o.syncUnderLock(g, cfg); err != nil {
+				return err
+			}
 			var rp refpath.RefPath
 			var sources []string
 			if p, perr := resolveProtected(cfg, res, args[0]); perr == nil {

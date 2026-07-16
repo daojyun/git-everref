@@ -44,6 +44,11 @@ func newResetCmd(o *options) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				// With the config gone, reconciliation removes the
+				// now-orphaned hook blocks and timer units (design §8.4).
+				if err := o.reconcileNow(g, &gitcfg.Config{}); err != nil {
+					return err
+				}
 				if o.quiet {
 					return nil
 				}

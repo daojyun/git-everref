@@ -153,6 +153,36 @@ func Protect(g *gitx.Git, cfg *Config, canonical string, remotes []string) error
 	return nil
 }
 
+// AddTriggers appends hook events not already declared for the ref.
+func AddTriggers(g *gitx.Git, cfg *Config, canonical string, triggers []string) error {
+	existing := cfg.Get(canonical)
+	for _, t := range triggers {
+		if existing != nil && contains(existing.Triggers, t) {
+			continue
+		}
+		if err := g.ConfigAdd(key(canonical, "trigger"), t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetSchedule declares the ref's cadence, replacing any previous one — each
+// ref carries exactly one (design §7).
+func SetSchedule(g *gitx.Git, canonical, expr string) error {
+	return g.ConfigSet(key(canonical, "schedule"), expr)
+}
+
+// DropTrigger removes one hook event from the ref.
+func DropTrigger(g *gitx.Git, canonical, trigger string) error {
+	return g.ConfigUnsetValue(key(canonical, "trigger"), trigger)
+}
+
+// DropSchedule removes the ref's cadence.
+func DropSchedule(g *gitx.Git, canonical string) error {
+	return g.ConfigUnsetKey(key(canonical, "schedule"))
+}
+
 // Unprotect removes one remote from a ref (dropping the section when no
 // destination remains), or the whole section when remote is empty.
 func Unprotect(g *gitx.Git, cfg *Config, canonical, remote string) error {

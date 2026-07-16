@@ -448,11 +448,16 @@ construction**, not by care:
   per-repository lock as backups (§8.2), so two invocations can never interleave
   their writes.
 - **Orphans remove themselves.** A repository that was *moved* is repaired by the
-  next everref command run inside it; a repository that was *deleted* will never
-  run one — so the generated service covers that case: when a timer fires and
-  everref finds its repository gone, or its calendar expression no longer in
-  config, it disables and removes the very unit that started it. No artifact can
-  outlive its reason for more than one firing.
+  next everref command run inside it: unit names key on a hash of the repository
+  path, so the repository keeps a small ledger of the unit names it generated
+  (under `.git/everref/`, travelling with the move) and reconciliation retires
+  any it no longer wants — the ledger is a cache, and losing it only means a
+  stale unit waits for its own next firing instead. A repository that was
+  *deleted* will never run a command — so the generated service covers that
+  case: when a timer fires and everref finds its repository gone, or its
+  calendar expression no longer in config, it disables and removes the very
+  unit that started it. No artifact can outlive its reason for more than one
+  firing.
 - **Changes are visible.** Whenever reconciliation alters anything it says so in
   one line on stderr; under `--dry-run` it only reports. The tests in §11 pin the
   two invariants all of the above serves: reconciliation is idempotent, and it
