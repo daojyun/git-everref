@@ -11,7 +11,6 @@ import (
 
 	"github.com/daojyun/git-everref/internal/gitcfg"
 	"github.com/daojyun/git-everref/internal/gitx"
-	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // Desired is the artifact set a config calls for.
@@ -20,15 +19,20 @@ type Desired struct {
 	Schedules  []string // distinct calendar expressions needing a timer
 }
 
-// Desire computes the desired artifacts from config alone. Hook triggers
-// only ever apply to local branches (design §2.1).
+// Desire computes the desired artifacts from config alone. Each ref kind
+// has its own meaningful event set — local hooks for local branches,
+// reference-transaction for bridged ones (design §2.1, §8.1) — and a
+// trigger outside it is ignored rather than materialised.
 func Desire(cfg *gitcfg.Config) Desired {
 	events := map[string]bool{}
 	schedules := map[string]bool{}
 	for _, p := range cfg.Refs {
-		if p.Path.Remote == "" && p.Path.Kind == refpath.Branch {
-			for _, t := range p.Triggers {
-				events[t] = true
+		meaningful := gitcfg.TriggersFor(p.Path)
+		for _, t := range p.Triggers {
+			for _, m := range meaningful {
+				if t == m {
+					events[t] = true
+				}
 			}
 		}
 		if p.Schedule != "" {

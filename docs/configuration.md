@@ -15,7 +15,8 @@ short names you'd type anywhere in git:
 
 [everref "remotes/origin/main"]   ; a protected remote branch (bridged)
     remote   = backup
-    schedule = *:0/15              ;   every 15 minutes; hooks don't apply here
+    trigger  = reference-transaction ; back up when a fetch updates the tracking ref
+    schedule = *:0/15              ;   every 15 minutes
 
 [everref-remote "offsite"]        ; per backup remote
     tags = local                   ;   back up your own tags to it

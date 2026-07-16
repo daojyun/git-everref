@@ -22,14 +22,16 @@ func TestDesire(t *testing.T) {
 	cfg := &gitcfg.Config{Refs: []*gitcfg.Protected{
 		mkProtected("heads/main", []string{"post-commit"}, "hourly"),
 		mkProtected("heads/dev", []string{"post-commit", "pre-push"}, ""),
-		mkProtected("remotes/origin/main", nil, "hourly"), // same cadence: one timer
-		mkProtected("remotes/origin/dev", []string{"post-commit"}, "*:0/15"),
+		mkProtected("remotes/origin/main", []string{"reference-transaction"}, "hourly"), // same cadence: one timer
+		mkProtected("remotes/origin/dev", []string{"post-commit"}, "*:0/15"),            // ignored: local-only event on a bridged ref
+		mkProtected("heads/stray", []string{"reference-transaction"}, ""),               // ignored: bridged-only event on a local ref
 	}}
 	d := Desire(cfg)
-	if got, want := strings.Join(d.HookEvents, ","), "post-commit,pre-push"; got != want {
+	if got, want := strings.Join(d.HookEvents, ","), "post-commit,pre-push,reference-transaction"; got != want {
 		t.Errorf("hook events = %q, want %q", got, want)
 	}
-	// The bridged ref's trigger is ignored: hooks are local-only (§2.1).
+	// A trigger outside its ref kind's meaningful set is never materialised
+	// (§2.1, §8.1).
 	if got, want := strings.Join(d.Schedules, ","), "*:0/15,hourly"; got != want {
 		t.Errorf("schedules = %q, want %q", got, want)
 	}

@@ -8,10 +8,10 @@ nothing to install by hand and nothing to forget to clean up. If you edit
 config directly with `git config`, the next everref command of any kind
 (even `list`) re-syncs the plumbing to match.
 
-## Git hooks (local branches only)
+## Git hooks
 
-Only `post-commit` and `pre-push` are meaningful — and only for local
-branches, since nothing local fires when an upstream repository changes:
+Local branches respond to your own git activity with `post-commit` and
+`pre-push`:
 
 ```bash
 git everref add main --trigger post-commit     # hook appears automatically
@@ -19,12 +19,30 @@ git everref add release --trigger pre-push
 git everref rm main --trigger post-commit      # last user gone -> hook block removed
 ```
 
-When the hook fires, only the **event-relevant** branches are handled:
+A bridged branch has no local commit or push to hook into, but git (2.28 and
+newer) records every update of a remote-tracking ref through its
+`reference-transaction` hook — and the trigger of that name listens exactly
+there. The moment a `git fetch` or `git pull` writes a new upstream tip into
+`refs/remotes/<remote>/<branch>`, the marked branches among the updated ones
+are backed up:
+
+```bash
+git everref add origin/main --trigger reference-transaction
+```
+
+The trigger only sees upstream activity that a fetch brings into this clone;
+give the branch a `--schedule` (below) instead — or as well — if this clone
+fetches rarely.
+
+When a hook fires, only the **event-relevant** branches are handled:
 `post-commit` backs up the current branch if it's marked; `pre-push` backs
-up each branch being pushed that's marked. Runs are **detached and
-backgrounded**, so your `git commit` / `git push` returns instantly and
-always succeeds even if a remote is offline. everref's own backup pushes
-never re-trigger your hooks.
+up each branch being pushed that's marked; `reference-transaction` backs up
+each marked bridged branch whose tracking ref the fetch actually updated.
+Runs are **detached and backgrounded**, so your `git commit` / `git push` /
+`git fetch` returns instantly and always succeeds even if a remote is
+offline. everref's own git commands never re-trigger your hooks — its backup
+pushes don't fire `pre-push`, and the fetch inside a backup run doesn't fire
+`reference-transaction` again.
 
 Hooks land in the directory git actually uses — `core.hooksPath` is
 resolved first — so hook managers such as husky keep working alongside. If

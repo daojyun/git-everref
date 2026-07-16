@@ -303,6 +303,32 @@ func (g *Git) CommitTree(tree string, parents []string, message string, when tim
 	return strings.TrimSpace(out), nil
 }
 
+// Version returns git's major and minor version numbers, parsed from
+// `git version` output such as "git version 2.28.0" or
+// "git version 2.39.2 (Apple Git-145)".
+func (g *Git) Version() (major, minor int, err error) {
+	out, err := g.run("", nil, "version")
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, f := range strings.Fields(out) {
+		if f == "" || f[0] < '0' || f[0] > '9' {
+			continue
+		}
+		parts := strings.SplitN(f, ".", 3)
+		if len(parts) < 2 {
+			break
+		}
+		major, majErr := strconv.Atoi(parts[0])
+		minor, minErr := strconv.Atoi(parts[1])
+		if majErr != nil || minErr != nil {
+			break
+		}
+		return major, minor, nil
+	}
+	return 0, 0, fmt.Errorf("cannot parse a version from %q", strings.TrimSpace(out))
+}
+
 // CheckRefFormat validates a fully qualified ref name.
 func (g *Git) CheckRefFormat(ref string) error {
 	_, err := g.run("", nil, "check-ref-format", ref)

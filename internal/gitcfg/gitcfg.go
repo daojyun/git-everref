@@ -17,8 +17,24 @@ import (
 type Protected struct {
 	Path     refpath.RefPath
 	Remotes  []string // backup destinations; non-empty means protected
-	Triggers []string // post-commit | pre-push
+	Triggers []string // a subset of TriggersFor(Path)
 	Schedule string   // systemd calendar expression
+}
+
+// TriggersFor returns the hook events meaningful for a ref path (design
+// §8.1): a local branch is driven by local git activity (post-commit,
+// pre-push); a bridged branch by git recording a fetched tip in its
+// remote-tracking ref (reference-transaction, git ≥ 2.28). Tags carry no
+// triggers — their backup is per remote, and no hook marks tag activity.
+func TriggersFor(p refpath.RefPath) []string {
+	switch {
+	case p.Kind == refpath.Tag:
+		return nil
+	case p.Remote == "":
+		return []string{"post-commit", "pre-push"}
+	default:
+		return []string{"reference-transaction"}
+	}
 }
 
 // Config is the parsed everref configuration of one repository.
@@ -116,8 +132,12 @@ func Parse(entries [][2]string, resolve func(sub string) (refpath.RefPath, error
 				a.p.Remotes = append(a.p.Remotes, value)
 			}
 		case "trigger":
-			if value != "post-commit" && value != "pre-push" {
-				return nil, fmt.Errorf("[everref %q] trigger = %q: only post-commit and pre-push are meaningful", sub, value)
+			allowed := TriggersFor(a.p.Path)
+			if !contains(allowed, value) {
+				if len(allowed) == 0 {
+					return nil, fmt.Errorf("[everref %q] trigger = %q: tags carry no hook triggers", sub, value)
+				}
+				return nil, fmt.Errorf("[everref %q] trigger = %q: this ref accepts %s", sub, value, strings.Join(allowed, " and "))
 			}
 			if !contains(a.p.Triggers, value) {
 				a.p.Triggers = append(a.p.Triggers, value)

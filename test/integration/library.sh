@@ -94,20 +94,28 @@ journal_length() { # canonical ref path
 	fi
 }
 
-newest_created_event() { # branch -> newest created_ event reference
-	isolated_git -C backup.git for-each-ref "refs/heads/everref/heads/$1/*" --format='%(refname)' |
+newest_created_event_for_path() { # canonical ref path -> newest created_ event reference
+	isolated_git -C backup.git for-each-ref "refs/heads/everref/$1/*" --format='%(refname)' |
 		grep '/created_' | sort --field-separator=_ --key=2 --numeric-sort | tail --lines=1
 }
 
-wait_for_backup_tip() { # branch tip — poll for a detached run to land
+newest_created_event() { # branch -> newest created_ event reference
+	newest_created_event_for_path "heads/$1"
+}
+
+wait_for_backup_tip_for_path() { # canonical ref path, tip — poll for a detached run to land
 	local attempt
 	for ((attempt = 0; attempt < 150; attempt++)); do
-		if [ "$(backup_reference_target "$(newest_created_event "$1")")" = "$2" ]; then
+		if [ "$(backup_reference_target "$(newest_created_event_for_path "$1")")" = "$2" ]; then
 			return 0
 		fi
 		sleep 0.1
 	done
 	return 1
+}
+
+wait_for_backup_tip() { # branch tip — poll for a detached run to land
+	wait_for_backup_tip_for_path "heads/$1" "$2"
 }
 
 # ------------------------------------------------------------ the invariant

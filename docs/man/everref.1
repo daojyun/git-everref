@@ -30,8 +30,10 @@ no daemon, no database, and no credentials of its own.
 .TP
 .B add \fR[\fIrefs\fR...] \fB--remote\fR \fIname\fR... [\fB--trigger\fR \fIevent\fR...] [\fB--schedule\fR \fIcal\fR]
 Protect branches (default: the current branch). \fB--trigger\fR installs a
-git hook (post-commit or pre-push, local branches only); \fB--schedule\fR
-maintains a systemd user timer with the given calendar cadence.
+git hook: post-commit or pre-push for local branches,
+reference-transaction (git >= 2.28, fires when a fetch updates the
+remote-tracking ref) for bridged ones; \fB--schedule\fR maintains a systemd
+user timer with the given calendar cadence.
 .TP
 .B rm \fR[\fIrefs\fR...] [\fB--remote\fR \fIname\fR] [\fB--trigger\fR \fIevent\fR] [\fB--schedule\fR]
 Stop protecting refs, or drop a single remote, trigger, or schedule.
@@ -117,9 +119,9 @@ Generated timer units, one pair per repository cadence.
 .SH ENVIRONMENT
 .TP
 .B EVERREF_INTERNAL
-Set on every git command everref runs; the generated hook block exits
-immediately when it is present, so everref's own pushes never re-trigger
-hooks.
+Set on every git command everref runs; the generated hook blocks exit
+immediately when it is present, so everref's own pushes and fetches never
+re-trigger hooks.
 .TP
 .B GIT_TRACE2
 git's own tracing traces every git command everref runs.

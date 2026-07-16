@@ -99,9 +99,14 @@ and apply the ordinary decision rules to them. All three bridge rules hold
 unchanged: fetch first, an unreachable source is never a deletion, and the source
 is read-only.
 
-Hook triggers make no sense for a bridged branch — no local `git commit` or
-`git push` corresponds to upstream activity — so `add` rejects `--trigger` for
-remote sources; a schedule (or a manual `run`) is the natural driver.
+The local hook triggers make no sense for a bridged branch — no local
+`git commit` or `git push` corresponds to upstream activity — so `add` rejects
+them for remote sources. What *does* correspond is the fetch that carries
+upstream activity into this clone: git (≥ 2.28) runs the
+`reference-transaction` hook whenever a remote-tracking ref is updated, and the
+trigger of that name backs a bridged branch up the moment a fetch records a new
+upstream tip (§8.1). A schedule (or a manual `run`) remains the driver when the
+clone fetches rarely.
 
 ## 3. Correctness comes from the remotes, never from a local cache
 
@@ -328,7 +333,8 @@ writable with `git config`:
 
 [everref "remotes/<remote>/<branch>"]  ; a protected (bridged) remote branch
     remote   = <backup-remote>
-    schedule = *:0/15                   ; hooks are not accepted here (§2.1)
+    trigger  = reference-transaction    ; the only hook meaningful here (§2.1, §8.1)
+    schedule = *:0/15
 
 [everref-remote "<backup-remote>"]     ; per backup remote
     tags = local                        ; back up the repository's own tags to it
@@ -345,7 +351,10 @@ writable with `git config`:
 - `remote` is a git **remote name**, not a URL — `everref` reuses git's existing
   remotes and credentials. A branch may name **several remotes** to back up to all
   of them. A ref is "protected" precisely when it has a `remote` entry.
-- `trigger` names the git hook events that back this branch up (§8.1).
+- `trigger` names the git hook events that back this branch up (§8.1). Each
+  branch kind has its own meaningful set — `post-commit` and `pre-push` for a
+  local branch, `reference-transaction` for a bridged one — and a trigger
+  outside it is rejected at parse time.
 - `schedule` is a per-branch cadence in systemd calendar syntax — shorthands like
   `hourly` and `daily`, or full expressions like `*:0/15` or
   `Mon..Fri 09..18:00` — validated with `systemd-analyze calendar`. **Each branch
@@ -388,13 +397,38 @@ attacker-supplied URL.
 
 ### 8.1 Git hooks
 
-Only `post-commit` and `pre-push` are meaningful, and only for local branches.
-The first `add --trigger <event>` installs a *generic* hook that calls
-`everref run --trigger <event>`; when the last branch using that event is
+Three hook events are meaningful, split by branch kind: `post-commit` and
+`pre-push` for local branches, and `reference-transaction` (git ≥ 2.28) for
+bridged ones. The first `add --trigger <event>` installs a *generic* hook that
+calls `everref run --trigger <event>`; when the last branch using that event is
 removed, the hook block is removed again. When the hook fires, only the
 **event-relevant** branches are considered: `post-commit` handles the current
 branch if it is marked; `pre-push` reads the pushed refs from the hook's stdin
-and handles each pushed branch that is marked.
+and handles each pushed branch that is marked; `reference-transaction` reads
+the transaction's ref updates from stdin and handles each marked bridged
+branch whose remote-tracking ref (`refs/remotes/<remote>/<branch>`) a
+**committed** transaction touched — which is exactly what a `git fetch`
+writes when upstream moved.
+
+`reference-transaction` needs extra care, because git runs it for *every* ref
+update in the repository, several times per transaction (`prepared`,
+`committed`, `aborted`):
+
+- The generated block is pure shell builtins on the hot path: it drains stdin
+  in every state (git must never be left writing into a closed pipe), and
+  spawns a process only for a committed transaction that touched
+  `refs/remotes/*`.
+- Acting on `committed` only means an aborted fetch triggers nothing, and the
+  `prepared` invocation — whose nonzero exit would abort the user's
+  transaction — never does anything that can fail. That includes expansion:
+  every possibly-unset variable in the generated blocks carries a `:-`
+  default, because the block may be appended into a user hook that enables
+  `set -u`, where a bare `$EVERREF_INTERNAL` would itself be the fatal step.
+- The backup run it spawns *fetches from the source remote and updates the
+  very refs the hook watches*, so recursion is prevented structurally, twice
+  over: internal git invocations run with `core.hooksPath` neutralised (the
+  hook never executes) and set `EVERREF_INTERNAL` (the block exits at once if
+  it somehow does).
 
 Two safeguards make hooks safe:
 
@@ -404,9 +438,10 @@ Two safeguards make hooks safe:
   to merge by hand, so config and hooks can never silently disagree. Removal
   strips only the marked block and leaves the rest of the file untouched.
 - **No recursion.** `everref`'s own pushes to a backup remote would otherwise
-  re-trigger `pre-push`. Internal git invocations therefore run with hooks disabled
-  — an `EVERREF_INTERNAL` marker the generic hook honours by exiting immediately,
-  and a neutralised `core.hooksPath`.
+  re-trigger `pre-push`, and its own fetches from a source remote would
+  re-trigger `reference-transaction`. Internal git invocations therefore run
+  with hooks disabled — an `EVERREF_INTERNAL` marker the generic hook honours
+  by exiting immediately, and a neutralised `core.hooksPath`.
 
 Hook-triggered runs are **detached and backgrounded**, so the developer's git
 command returns at once and always succeeds; their output and any errors are written

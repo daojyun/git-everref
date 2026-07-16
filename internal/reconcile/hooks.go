@@ -15,7 +15,7 @@ const (
 )
 
 // hookEvents are the only hooks everref ever manages (design §8.1).
-var hookEvents = []string{"post-commit", "pre-push"}
+var hookEvents = []string{"post-commit", "pre-push", "reference-transaction"}
 
 // HooksDir resolves the directory git actually consults: core.hooksPath
 // first (a relative value resolves against the working tree top level, as
@@ -45,17 +45,21 @@ func HooksDir(g *gitx.Git) (string, error) {
 // fixed apart from the everref binary path — nothing from config values is
 // embedded, so a committed policy cannot inject commands (design §8).
 func HookBlock(event, exe string) string {
+	// Every expansion of a possibly-unset variable carries a :- default:
+	// the block may be appended into a user hook that enables `set -u`,
+	// where a bare $EVERREF_INTERNAL would abort the hook — and for
+	// reference-transaction's prepared state, the user's transaction.
 	var body string
 	switch event {
 	case "post-commit":
-		body = fmt.Sprintf(`if [ -z "$EVERREF_INTERNAL" ]; then
+		body = fmt.Sprintf(`if [ -z "${EVERREF_INTERNAL:-}" ]; then
   "%s" run --trigger post-commit --detach || true
 fi`, exe)
 	case "pre-push":
 		// Consumes the pushed-refs list from stdin; if an earlier part of
 		// the hook already drained it, everref falls back to every branch
 		// marked with the pre-push trigger.
-		body = fmt.Sprintf(`if [ -z "$EVERREF_INTERNAL" ]; then
+		body = fmt.Sprintf(`if [ -z "${EVERREF_INTERNAL:-}" ]; then
   everref_refs=""
   while read everref_l everref_lo everref_r everref_ro; do
     case "$everref_l" in
@@ -66,6 +70,27 @@ fi`, exe)
   # branch names, git's ref syntax forbids shell glob characters, and the
   # words land in argv — everref never re-evaluates them.
   "%s" run --trigger pre-push --detach $everref_refs || true
+fi`, exe)
+	case "reference-transaction":
+		// Git (≥ 2.28) runs this hook for every ref update in the
+		// repository, so the filter is pure shell builtins and a process
+		// is spawned only when a committed transaction touched a
+		// remote-tracking ref. Stdin is drained in every state — the
+		// prepared and aborted invocations must not leave git writing
+		// into a closed pipe. Recursion cannot happen: everref's own
+		// fetches run with core.hooksPath neutralised and
+		// EVERREF_INTERNAL set (design §8.1).
+		body = fmt.Sprintf(`if [ -z "${EVERREF_INTERNAL:-}" ]; then
+  everref_refs=""
+  while read everref_old everref_new everref_ref; do
+    case "$everref_ref" in
+      refs/remotes/*) everref_refs="$everref_refs ${everref_ref#refs/remotes/}" ;;
+    esac
+  done
+  # $everref_refs is unquoted for the same reason as in pre-push.
+  if [ "${1:-}" = "committed" ] && [ -n "$everref_refs" ]; then
+    "%s" run --trigger reference-transaction --detach $everref_refs || true
+  fi
 fi`, exe)
 	}
 	return blockBegin + "\n" + body + "\n" + blockEnd + "\n"

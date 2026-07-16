@@ -14,7 +14,25 @@ adheres to [Semantic Versioning](https://semver.org/).
   way around. The design document's §1 wording is corrected accordingly
   (git discovers subcommands by the `git-` prefix, not by plain name).
 
+### Changed
+- The README Install section now labels each installation approach with
+  the operating systems it serves and adds a compatibility table: every
+  git-driven capability (backup, bridge mode, restore, hook triggers)
+  works wherever git does; only `--schedule` needs systemd and is
+  therefore Linux-only today, with hook triggers or any external
+  scheduler running `run --all` as the documented alternative elsewhere.
+
 ### Added
+- Hook trigger for bridged branches: `--trigger reference-transaction`
+  (git ≥ 2.28) backs a bridged branch up the moment a `git fetch` records
+  a new upstream tip in its remote-tracking ref, complementing schedules
+  with fetch-driven immediacy. The generated hook acts only on committed
+  transactions that touched `refs/remotes/*`, stays pure-shell on git's
+  hot path, and cannot recurse — everref's own fetches run with
+  `core.hooksPath` neutralised and `EVERREF_INTERNAL` set. Trigger
+  validation is now branch-kind-aware everywhere (config parse, `add`,
+  the reconciler), and `add` refuses the trigger on a git too old to
+  ever fire it.
 - Release automation: pushing a `v*` tag runs the full test suite and
   publishes prebuilt binaries (Linux/macOS, amd64/arm64, with man pages
   and checksums) to the GitHub releases page via GoReleaser; the README

@@ -61,6 +61,57 @@ test_removing_the_last_trigger_removes_the_block_keeps_custom_content() {
 	fi
 }
 
+test_reference_transaction_trigger_is_rejected_for_local_branches() {
+	local exit_code
+	set +e
+	(cd work && run_everref add main --remote backup --trigger reference-transaction) >/dev/null 2>&1
+	exit_code=$?
+	set -e
+	assert_equal "${exit_code}" 2 "bridged-only trigger on a local branch exit code"
+}
+
+test_reference_transaction_trigger_backs_up_a_bridged_branch_on_fetch() {
+	isolated_git init --quiet --bare source.git
+	create_repository source-work
+	create_commit source-work upstream-first
+	isolated_git -C source-work push --quiet ../source.git main
+	isolated_git -C work remote add origin ../source.git
+	# Prime the remote-tracking refs (and origin/HEAD) before the trigger
+	# exists, so the watched fetch below commits exactly one transaction.
+	isolated_git -C work fetch --quiet origin
+	(cd work && run_everref add origin/main --remote backup --trigger reference-transaction >/dev/null)
+	local hook_file="work/.git/hooks/reference-transaction"
+	if [ ! -x "${hook_file}" ]; then
+		record_failure "reference-transaction hook not installed or not executable"
+	fi
+	grep --quiet "everref managed block" "${hook_file}" || record_failure "hook lacks the managed block"
+
+	create_commit source-work upstream-second
+	isolated_git -C source-work push --quiet ../source.git main
+	local detached_logs_before
+	detached_logs_before=$(find work/.git/everref/logs -type f 2>/dev/null | wc --lines)
+	isolated_git -C work fetch --quiet origin
+	wait_for_backup_tip_for_path "remotes/origin/main" "$(branch_tip source-work)" ||
+		record_failure "fetch-triggered bridged backup never arrived"
+	record_backed_up_object "$(branch_tip source-work)"
+
+	# everref's own fetch during that run updates the same remote-tracking
+	# ref; a recursion bug would spawn further detached runs. Exactly one
+	# new log means exactly one spawn.
+	sleep 1
+	local detached_logs_after
+	detached_logs_after=$(find work/.git/everref/logs -type f 2>/dev/null | wc --lines)
+	assert_equal "$((detached_logs_after - detached_logs_before))" 1 "one detached run per watched fetch, no recursion"
+}
+
+test_removing_the_reference_transaction_trigger_removes_the_hook() {
+	(cd work && run_everref rm origin/main --trigger reference-transaction >/dev/null)
+	if [ -f work/.git/hooks/reference-transaction ]; then
+		record_failure "everref-only reference-transaction hook file not deleted"
+	fi
+	(cd work && run_everref rm origin/main >/dev/null)
+}
+
 test_a_schedule_materialises_as_a_systemd_unit_pair() {
 	(cd work && run_everref add main --remote backup --schedule hourly >/dev/null)
 	assert_equal "$(count_timer_units)" 1 "one timer unit"
@@ -169,6 +220,9 @@ execute_test_cases \
 	test_post_commit_trigger_installs_a_hook_and_backs_up_automatically \
 	test_pre_push_trigger_preserves_an_existing_hook_and_fires_for_pushed_branches \
 	test_removing_the_last_trigger_removes_the_block_keeps_custom_content \
+	test_reference_transaction_trigger_is_rejected_for_local_branches \
+	test_reference_transaction_trigger_backs_up_a_bridged_branch_on_fetch \
+	test_removing_the_reference_transaction_trigger_removes_the_hook \
 	test_a_schedule_materialises_as_a_systemd_unit_pair \
 	test_changing_the_cadence_replaces_the_unit_pair \
 	test_run_schedule_backs_up_exactly_the_matching_branches \

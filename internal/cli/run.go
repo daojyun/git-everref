@@ -136,11 +136,15 @@ func newRunCmd(o *options) *cobra.Command {
 // selectByTrigger picks the event-relevant branches (design §8.1):
 // post-commit handles the current branch when it is marked; pre-push
 // handles the pushed branches the hook passes as args, falling back to
-// every marked branch when an earlier hook fragment drained stdin. An
-// unmarked current branch is not an error — hooks fire repo-wide.
+// every marked branch when an earlier hook fragment drained stdin;
+// reference-transaction handles the bridged branches whose remote-tracking
+// refs the committed transaction touched, passed as <remote>/<branch>
+// args. An unmarked branch is not an error — hooks fire repo-wide.
 func selectByTrigger(g *gitx.Git, cfg *gitcfg.Config, trigger string, args []string) ([]*gitcfg.Protected, error) {
-	if trigger != "post-commit" && trigger != "pre-push" {
-		return nil, usageErrorf("unknown trigger %q; post-commit and pre-push exist", trigger)
+	switch trigger {
+	case "post-commit", "pre-push", "reference-transaction":
+	default:
+		return nil, usageErrorf("unknown trigger %q; post-commit, pre-push, and reference-transaction exist", trigger)
 	}
 	var marked []*gitcfg.Protected
 	for _, p := range cfg.Refs {
@@ -152,13 +156,15 @@ func selectByTrigger(g *gitx.Git, cfg *gitcfg.Config, trigger string, args []str
 		}
 	}
 	if len(args) > 0 {
+		// pre-push args are branch names, reference-transaction args are
+		// <remote>/<branch> names — both are exactly Display().
 		byName := map[string]bool{}
 		for _, a := range args {
 			byName[a] = true
 		}
 		var out []*gitcfg.Protected
 		for _, p := range marked {
-			if p.Path.Remote == "" && byName[p.Path.Name] {
+			if byName[p.Path.Display()] {
 				out = append(out, p)
 			}
 		}

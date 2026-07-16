@@ -25,8 +25,8 @@ func newAddCmd(o *options) *cobra.Command {
 		Long:  "Marks branches as protected so 'everref run' backs them up to the named\nbackup remotes. With no ref, the current branch is protected. A bridged\nref such as origin/main is fetched from its source remote before every\nbackup.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, t := range triggers {
-				if t != "post-commit" && t != "pre-push" {
-					return usageErrorf("trigger %q: only post-commit and pre-push are meaningful (docs/design.md §8.1)", t)
+				if t != "post-commit" && t != "pre-push" && t != "reference-transaction" {
+					return usageErrorf("trigger %q: only post-commit, pre-push, and reference-transaction are meaningful (docs/design.md §8.1)", t)
 				}
 			}
 			if schedule != "" {
@@ -78,8 +78,14 @@ func newAddCmd(o *options) *cobra.Command {
 				if rp.Kind == refpath.Tag {
 					return usageErrorf("%s is a tag; tag backup is configured per backup remote with the 'tags' command (planned — docs/design.md §7)", rp.Display())
 				}
-				if rp.Remote != "" && len(triggers) > 0 {
-					return usageErrorf("hook triggers make no sense for the bridged branch %s — no local git command corresponds to upstream activity; give it a --schedule instead (docs/design.md §2.1)", rp.Display())
+				for _, t := range triggers {
+					if slicesContains(gitcfg.TriggersFor(rp), t) {
+						continue
+					}
+					if rp.Remote != "" {
+						return usageErrorf("trigger %q makes no sense for the bridged branch %s — no local git command corresponds to upstream activity; use --trigger reference-transaction (fires when a fetch updates the tracking ref, git >= 2.28) or --schedule (docs/design.md §2.1)", t, rp.Display())
+					}
+					return usageErrorf("trigger %q makes no sense for the local branch %s — reference-transaction watches remote-tracking refs; use post-commit or pre-push (docs/design.md §8.1)", t, rp.Display())
 				}
 				if err := refpath.CheckName(rp.Canonical()); err != nil {
 					return usageErrorf("cannot protect %s: %v", rp.Display(), err)
@@ -91,6 +97,15 @@ func newAddCmd(o *options) *cobra.Command {
 					return err
 				}
 				paths = append(paths, rp)
+			}
+
+			// The reference-transaction hook does not exist before git
+			// 2.28; installing it there would configure a backup that
+			// never fires. An unparseable version is not a refusal.
+			if slicesContains(triggers, "reference-transaction") {
+				if major, minor, err := g.Version(); err == nil && (major < 2 || (major == 2 && minor < 28)) {
+					return usageErrorf("git %d.%d has no reference-transaction hook; the trigger needs git 2.28 or newer", major, minor)
+				}
 			}
 
 			// A hook everref cannot extend safely fails the add as a
@@ -146,7 +161,7 @@ func newAddCmd(o *options) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringArrayVar(&remotes, "remote", nil, "backup remote to push to (repeatable)")
-	cmd.Flags().StringArrayVar(&triggers, "trigger", nil, "git hook event that triggers a backup: post-commit | pre-push (repeatable)")
+	cmd.Flags().StringArrayVar(&triggers, "trigger", nil, "git hook event that triggers a backup: post-commit | pre-push for local branches, reference-transaction for bridged ones (repeatable)")
 	cmd.Flags().StringVar(&schedule, "schedule", "", "systemd calendar cadence for this branch (e.g. hourly, daily, *:0/15)")
 	_ = cmd.MarkFlagRequired("remote")
 	return cmd

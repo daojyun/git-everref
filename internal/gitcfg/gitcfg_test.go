@@ -17,6 +17,7 @@ func TestParse(t *testing.T) {
 		kv("everref.heads/main.trigger", "post-commit"),
 		kv("everref.heads/main.schedule", "hourly"),
 		kv("everref.remotes/origin/main.remote", "backup"),
+		kv("everref.remotes/origin/main.trigger", "reference-transaction"),
 		kv("everref.remotes/origin/main.schedule", "*:0/15"),
 		kv("core.editor", "vim"), // foreign keys are ignored
 	}
@@ -40,6 +41,9 @@ func TestParse(t *testing.T) {
 	bridged := cfg.Get("remotes/origin/main")
 	if bridged == nil || bridged.Path.Remote != "origin" || bridged.Schedule != "*:0/15" {
 		t.Errorf("bridged = %+v", bridged)
+	}
+	if fmt.Sprint(bridged.Triggers) != "[reference-transaction]" {
+		t.Errorf("bridged triggers = %v", bridged.Triggers)
 	}
 }
 
@@ -71,6 +75,9 @@ func TestParseResolvesShortSections(t *testing.T) {
 func TestParseRejectsBadValues(t *testing.T) {
 	cases := [][][2]string{
 		{kv("everref.heads/main.trigger", "post-merge")},                                          // unsupported hook
+		{kv("everref.heads/main.trigger", "reference-transaction")},                               // bridged-only trigger on a local branch
+		{kv("everref.remotes/origin/main.trigger", "post-commit")},                                // local-only trigger on a bridged branch
+		{kv("everref.tags/v1.trigger", "post-commit")},                                            // tags carry no triggers
 		{kv("everref.heads/main.schedule", "hourly"), kv("everref.heads/main.schedule", "daily")}, // two cadences
 		{kv("everref.heads/main.frequency", "often")},                                             // unknown key
 		{kv("everref.nonsense.remote", "backup")},                                                 // unresolvable section
