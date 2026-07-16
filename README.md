@@ -95,11 +95,10 @@ Hooks are plain `sh` blocks; on Windows, git's own shell runs them. Where
 `--schedule` is unavailable, hook triggers cover the event-driven cases and
 any scheduler you already have (launchd, cron, Task Scheduler) can run
 `git everref -C <repo> run --all` — a scheduled run needs no
-everref-managed plumbing. Linux is the tested platform today. macOS CI
-(unit and integration on a macos runner) is wired up but has not run yet;
-it will be exercised in a pull request once the repository is on GitHub,
-and this note updated. Windows builds and runs but is untested and does
-not yet serialise concurrent runs per repository.
+everref-managed plumbing. Linux and macOS are the tested platforms:
+every change runs the full unit and integration suites on both in CI.
+Windows builds and runs but is untested and does not yet serialise
+concurrent runs per repository.
 
 ### Prebuilt binary — Linux and macOS, amd64 and arm64
 
