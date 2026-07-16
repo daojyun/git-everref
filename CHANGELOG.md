@@ -4,10 +4,9 @@ All notable changes to git-everref are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
-The project is under development and has not been released yet; the first
-published version will be **1.0.0**.
+## [1.0.0] - 2026-07-16
 
-## [Unreleased]
+The first release: the design document realised in full.
 
 ### Added
 - The core engine: `add`, `rm`, `list`, `run`, `status`, `log`, and
