@@ -58,32 +58,58 @@ reasoning, invariants, and failure analysis live in
 
 ## Status
 
-**Complete.** Every feature of the design document is implemented, covered
-by unit tests and an end-to-end integration suite, and released as v1.0.0.
-The development milestones, each shipped through a full adversarial review
-cycle:
+**Feature-complete, in development — not yet released.** Every feature of
+the design document is implemented and covered by unit tests and an
+end-to-end integration suite; the first published version will be v1.0.0.
+Development proceeded in milestones, each merged after a full adversarial
+review cycle:
 
-| Version | Scope |
+| Milestone | Scope |
 |---|---|
-| v0.1 | Core engine: `add`, `rm`, `list`, `run`, `status`, `log`, `reset`; local and bridged branches; journals; concurrent-clone safety |
-| v0.2 | `restore`, `restore --at`, multi-remote reconciliation — the log proves itself |
-| v0.3 | Trigger reconciler: `--trigger` git hooks, `--schedule` systemd user timers |
-| v0.4 | Tag backup (`tags` command), `expire`, man pages, shell completions |
-| v1.0 | The design realised in full; test-suite and documentation overhaul |
+| Core engine | `add`, `rm`, `list`, `run`, `status`, `log`, `reset`; local and bridged branches; journals; concurrent-clone safety |
+| Restore | `restore`, `restore --at`, multi-remote reconciliation — the log proves itself |
+| Trigger reconciler | `--trigger` git hooks (including `reference-transaction` for bridged branches), `--schedule` systemd user timers |
+| Tags & expire | Tag backup (`tags` command), `expire`, man pages, shell completions |
+| Hardening | Test-suite rebuild and documentation restructuring |
 
 ## Install
 
-Requires `git` ≥ 2.20 — the only runtime dependency. The binary is named
-`git-everref`, which is exactly what makes `git everref …` work: git runs
-any `git-<name>` executable found on your `PATH` as `git <name>`.
+Requires `git` ≥ 2.20 — the only runtime dependency (≥ 2.28 for the
+`reference-transaction` trigger). The binary is named `git-everref`, which
+is exactly what makes `git everref …` work: git runs any `git-<name>`
+executable found on your `PATH` as `git <name>`.
 
-**Download a prebuilt binary** from the
-[releases page](https://github.com/daojyun/git-everref/releases) (Linux and
-macOS, amd64 and arm64; each archive carries the binary, the man pages, and
-a `checksums.txt` sits alongside for verification):
+### What works where
+
+Everything that goes through git — backup, bridge mode, restore, hook
+triggers, `expire` — works wherever git does. Only **schedules** need an
+OS scheduler, and today that means systemd:
+
+| Capability | Linux | macOS | Windows |
+|---|---|---|---|
+| Backup, bridge mode, restore, expire | ✓ | ✓ | ✓ |
+| Hook triggers (`post-commit`, `pre-push`, `reference-transaction`) | ✓ | ✓ | ✓ |
+| `--schedule` timers | ✓ systemd user units | — | — |
+
+Hooks are plain `sh` blocks; on Windows, git's own shell runs them. Where
+`--schedule` is unavailable, hook triggers cover the event-driven cases and
+any scheduler you already have (launchd, cron, Task Scheduler) can run
+`git everref -C <repo> run --all` — a scheduled run needs no
+everref-managed plumbing. Linux and macOS are the tested platforms; Windows
+builds and runs but is untested and does not yet serialise concurrent runs
+per repository.
+
+### Prebuilt binary — Linux and macOS, amd64 and arm64
+
+Prebuilt binaries appear with the first release (v1.0.0, not yet
+published); until then, install with Go or from a checkout below.
+Download from the
+[releases page](https://github.com/daojyun/git-everref/releases); each
+archive carries the binary and the man pages, and a `checksums.txt` sits
+alongside for verification:
 
 ```bash
-VERSION=1.0.1   # pick the release you want
+VERSION=1.0.0   # pick the release you want
 curl --location --remote-name \
   "https://github.com/daojyun/git-everref/releases/download/v${VERSION}/git-everref_${VERSION}_linux_amd64.tar.gz"
 tar --extract --gzip --file "git-everref_${VERSION}_linux_amd64.tar.gz"
@@ -93,14 +119,18 @@ install -Dm644 docs/man/everref.1 ~/.local/share/man/man1/everref.1
 install -Dm644 docs/man/git-everref.1 ~/.local/share/man/man1/git-everref.1
 ```
 
-**With Go installed** (produces the `git-everref` binary in `~/go/bin`;
-put that directory on your `PATH` and `git everref` works immediately):
+### `go install` — any OS with a Go toolchain
+
+The one command below drops the `git-everref` binary into `~/go/bin`; put
+that directory on your `PATH` and `git everref` works immediately. On
+Windows this is the way to install — no prebuilt archives are published
+for it:
 
 ```bash
 go install github.com/daojyun/git-everref@latest
 ```
 
-**From a checkout**:
+### From a checkout — Linux and macOS
 
 ```bash
 make install   # binary, everref alias link, and man pages into ~/.local
@@ -121,7 +151,10 @@ git everref log main                          # event history
 ```
 
 everref reuses your existing git remotes and credentials; the backup remote
-is best a dedicated bare repository. Nothing everref does ever removes a
+is best a dedicated bare repository — including a plain local folder
+(`git init --bare ~/backups/your-project.git`, then `git remote add backup`
+with that path; walkthrough in
+[docs/getting-started.md](docs/getting-started.md)). Nothing everref does ever removes a
 remote ref — the one rule operators must keep: never hand-rewrite anything
 under `everref/` on a backup ([troubleshooting](docs/troubleshooting.md)).
 

@@ -1,6 +1,4 @@
-/everref
 /git-everref
 /dist/
 *.test
 coverage.out
-.claude/settings.local.json

@@ -102,6 +102,40 @@ Confirm on a backup remote:
 git ls-remote backup 'refs/heads/everref/*'
 ```
 
+## Backing up to a local folder
+
+A backup remote does not have to be a server: any directory path works as
+a git remote, so a second disk, a USB drive, or a network mount can hold
+the backup. Create a **bare** repository there — a backup target needs no
+working tree — and add it as an ordinary remote:
+
+```bash
+git init --bare ~/backups/my-project.git       # create the target once
+cd ~/projects/my-project
+git remote add backup ~/backups/my-project.git
+
+git everref add main --remote backup --trigger post-commit
+git everref tags --remote backup on            # record tags too (optional)
+git everref run --all                          # first backup, right now
+```
+
+From here everything behaves exactly like a networked remote: the same
+append-only event log, the same [triggers and schedules](triggers.md), the
+same [restore](restore.md) — restoring from the folder is just cloning it
+and running `git everref restore --remote backup`. Verify any time with:
+
+```bash
+git everref status --all
+git ls-remote backup 'refs/heads/everref/*'
+```
+
+Choose the path deliberately. A folder on the **same disk** as the
+repository protects against mistakes — a bad rebase, a deleted branch, a
+force-push — but not against the disk failing. For hardware failure, put
+the folder on a different device, or name a second, off-machine remote
+alongside it: `--remote` is repeatable, and every protected ref may carry
+several backup destinations.
+
 ## Next steps
 
 - Make backups automatic: [triggers and schedules](triggers.md).
