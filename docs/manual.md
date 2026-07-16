@@ -17,11 +17,11 @@ account. It runs as your normal user (**no `sudo`**), stores its settings in git
 own configuration, and leaves no trace when removed. Because it is named `everref`,
 you can invoke it as `git everref …`. See [design.md](design.md) for the reasoning.
 
-> **Status.** This manual describes the complete tool. The core engine —
-> `add`, `rm`, `list`, `run`, `status`, `log`, `reset` — is implemented; hook
-> and timer triggers (§6), tag backup, `restore` (§9), and `expire` (§11) are
-> on the roadmap in the [README](../README.md). Until the trigger reconciler
-> lands, drive backups with `everref run`.
+> **Status.** This manual describes the complete tool. The core engine and
+> restore — `add`, `rm`, `list`, `run`, `status`, `log`, `restore`, `reset` —
+> are implemented; hook and timer triggers (§6), tag backup, and `expire`
+> (§11) are on the roadmap in the [README](../README.md). Until the trigger
+> reconciler lands, drive backups with `everref run`.
 
 ---
 
@@ -298,7 +298,13 @@ already exists at a different tip is skipped with a warning.
 `restore --at` replays the backup's built-in journal: each ref returns at exactly
 the tip it had as of the last backup run before the given time. With a hook
 trigger that is effectively per-commit precision; the only thing it cannot show
-is movement between two runs, which was never observed.
+is movement between two runs, which was never observed. `--at` accepts RFC3339,
+`2006-01-02 15:04[:05]`, `2006-01-02`, or `@<unix-seconds>`; formats without a
+zone are read in your local time.
+
+Restoring a ref never touches your working tree — if restore recreates the very
+branch `HEAD` points at (typical in a fresh clone), run `git reset --hard`
+afterwards to populate the files.
 
 **With several backup remotes**, restore reads them all and cross-checks first.
 A remote that is merely behind (offline for a while) is fine — the most complete

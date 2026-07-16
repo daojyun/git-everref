@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -227,6 +228,40 @@ func (g *Git) HasObject(oid string) bool {
 // CommitMessage returns the full message of a commit already present locally.
 func (g *Git) CommitMessage(oid string) (string, error) {
 	return g.run("", nil, "show", "--no-patch", "--format=%B", oid)
+}
+
+// CommitLog dumps the commit chain from oid, newest first, in the format
+// journal.ParseDump expects.
+func (g *Git) CommitLog(oid string) (string, error) {
+	return g.run("", nil, "log", "--format=%ct%x00%B%x1e", oid)
+}
+
+// CreateRef atomically creates a local ref that must not already exist —
+// the never-overwrite guarantee of restore rests on this (design §6).
+func (g *Git) CreateRef(ref, oid string) error {
+	_, err := g.run("create "+ref+" "+oid+"\n", nil, "update-ref", "--stdin")
+	return err
+}
+
+// RevListCount returns the number of commits reachable from oid.
+func (g *Git) RevListCount(oid string) (int, error) {
+	out, err := g.run("", nil, "rev-list", "--count", oid)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(out))
+}
+
+// RevListBefore returns the newest commit reachable from tip whose committer
+// date is at or before cutoff; ok is false when no commit is that old.
+func (g *Git) RevListBefore(tip string, cutoff int64) (oid string, ok bool, err error) {
+	before := time.Unix(cutoff, 0).UTC().Format("2006-01-02T15:04:05Z")
+	out, err := g.run("", nil, "rev-list", "-1", "--before="+before, tip)
+	if err != nil {
+		return "", false, err
+	}
+	oid = strings.TrimSpace(out)
+	return oid, oid != "", nil
 }
 
 // EmptyTree writes (if needed) and returns the empty tree's oid, valid for

@@ -187,6 +187,7 @@ func Execute(version string) int {
 		newRunCmd(o),
 		newStatusCmd(o),
 		newLogCmd(o),
+		newRestoreCmd(o),
 		newResetCmd(o),
 	)
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {

@@ -8,6 +8,7 @@ package journal
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +60,55 @@ func ParseMessage(msg string) (Entry, bool) {
 		}
 	}
 	return e, found && e.Tip != "" && e.Action != ""
+}
+
+// TimedEntry pairs an Entry with its observation time.
+type TimedEntry struct {
+	Entry
+	When int64
+}
+
+// ParseDump reads gitx.CommitLog output (records separated by 0x1e, the
+// committer time split from the body by 0x00) into entries, newest first.
+// Foreign commits in the chain are skipped.
+func ParseDump(out string) []TimedEntry {
+	var entries []TimedEntry
+	for _, rec := range strings.Split(out, "\x1e") {
+		ts, body, found := strings.Cut(strings.TrimSpace(rec), "\x00")
+		if !found {
+			continue
+		}
+		when, err := strconv.ParseInt(strings.TrimSpace(ts), 10, 64)
+		if err != nil {
+			continue
+		}
+		if e, ok := ParseMessage(body); ok {
+			entries = append(entries, TimedEntry{Entry: e, When: when})
+		}
+	}
+	return entries
+}
+
+// EntryAt returns the newest journal entry observed at or before cutoff.
+// ok is false when the journal is missing or has no entry that old — the
+// ref did not exist then.
+func EntryAt(g *gitx.Git, remote, jref, head string, cutoff int64) (TimedEntry, bool, error) {
+	if head == "" {
+		return TimedEntry{}, false, nil
+	}
+	if err := ensureLocal(g, remote, jref, head); err != nil {
+		return TimedEntry{}, false, err
+	}
+	out, err := g.CommitLog(head)
+	if err != nil {
+		return TimedEntry{}, false, err
+	}
+	for _, e := range ParseDump(out) {
+		if e.When <= cutoff {
+			return e, true, nil
+		}
+	}
+	return TimedEntry{}, false, nil
 }
 
 // ensureLocal makes sure the journal head commit is present locally,

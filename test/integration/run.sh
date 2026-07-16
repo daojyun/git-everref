@@ -220,13 +220,21 @@ git_test -C clone2 config user.email tester@invalid
 git_test -C clone2 remote add backup ../backup.git
 (cd clone2 && ev add main --remote backup)
 commit clone2 divergent-in-clone2
-(cd clone2 && ev run >/dev/null 2>&1)
-record "$(tip clone2)"
 commit work c4
-(cd work && ev run >/dev/null 2>&1)
+# A genuine race: both clones decide and push at the same time. Losing a
+# push must be re-decided from fresh remote state and still succeed.
+(cd clone2 && ev run >/dev/null 2>&1) & pid1=$!
+(cd work && ev run >/dev/null 2>&1) & pid2=$!
+wait "$pid1" || fail "clone2's concurrent run failed"
+wait "$pid2" || fail "work's concurrent run failed"
+record "$(tip clone2)"
 record "$(tip work)"
 # Both tips must be recorded; git's non-fast-forward rejection plus
 # re-decision means at worst an extra lineage, never loss (design §3).
+# Settle: which lineage ended up active is racy, so re-run from work to
+# make its tip the active lineage before the deterministic tests below.
+(cd work && ev run >/dev/null 2>&1)
+record "$(tip work)"
 
 # ---------------------------------------------------------------- status/log/list
 t "status, log, and list read back sensibly"
@@ -246,6 +254,107 @@ after=$(git_test -C backup.git for-each-ref | git_test hash-object --stdin)
 assert_eq "$after" "$before" "backup untouched by dry-run"
 (cd work && ev run >/dev/null)
 record "$(tip work)"
+
+# ---------------------------------------------------------------- restore
+t "restore recreates a deleted local branch at its active tip"
+git_test -C work branch keepme
+(cd work && ev add keepme --remote backup >/dev/null && ev run keepme >/dev/null)
+KEEP_TIP=$(tip work keepme)
+record "$KEEP_TIP"
+git_test -C work branch -q -D keepme
+(cd work && ev restore >/dev/null 2>&1)
+assert_eq "$(tip work keepme)" "$KEEP_TIP" "keepme recreated"
+
+t "restore never overwrites an existing ref"
+commit work ahead-of-backup
+AHEAD_TIP=$(tip work)
+err=$(cd work && ev restore 2>&1 >/dev/null) || true
+assert_contains "$err" "not overwritten" "diverged branch skipped with a warning"
+assert_eq "$(tip work)" "$AHEAD_TIP" "local main untouched"
+(cd work && ev run >/dev/null)
+record "$(tip work)"
+
+t "restore --at replays the journal in a fresh clone"
+T1=$(date +%s)
+TIP1=$(tip work)
+sleep 1.2
+commit work later-commit
+(cd work && ev run >/dev/null)
+TIP2=$(tip work)
+record "$TIP2"
+git_test clone -q backup.git restored-full 2>/dev/null
+(cd restored-full && ev restore --remote origin >/dev/null 2>&1)
+assert_eq "$(git_test -C restored-full rev-parse refs/heads/main)" "$TIP2" "full restore = current tip"
+git_test clone -q backup.git restored-at 2>/dev/null
+(cd restored-at && ev restore --remote origin --at "@$T1" >/dev/null 2>&1)
+assert_eq "$(git_test -C restored-at rev-parse refs/heads/main)" "$TIP1" "--at restores the tip as of that time"
+
+t "restore --include-deleted materialises a tombstoned ref"
+git_test -C work branch doomed
+(cd work && ev add doomed --remote backup >/dev/null && ev run doomed >/dev/null)
+DOOM_TIP=$(tip work doomed)
+record "$DOOM_TIP"
+git_test -C work branch -q -D doomed
+(cd work && ev run doomed >/dev/null)
+git_test clone -q backup.git restored-del 2>/dev/null
+(cd restored-del && ev restore --remote origin >/dev/null 2>&1)
+if git_test -C restored-del rev-parse --verify --quiet refs/heads/doomed >/dev/null; then
+  fail "deleted ref restored without --include-deleted"
+fi
+(cd restored-del && ev restore --remote origin --include-deleted >/dev/null 2>&1)
+assert_eq "$(git_test -C restored-del rev-parse refs/heads/doomed)" "$DOOM_TIP" "tombstoned ref materialised at its last tip"
+
+t "multi-remote restore merges a stale remote and reports the source"
+git_test init -q --bare backup2.git
+git_test -C work remote add backup2 ../backup2.git
+(cd work && ev add main --remote backup2 >/dev/null && ev run >/dev/null)
+commit work newer-only-on-first-backup
+(cd work && ev rm main --remote backup2 >/dev/null && ev run >/dev/null && ev add main --remote backup2 >/dev/null)
+record "$(tip work)"
+git_test -C work branch -q -D keepme
+set +e
+out=$(cd work && ev restore --branches 2>&1)
+c=$?
+set -e
+assert_eq "$c" 0 "multi-remote restore exit code (output: $out)"
+assert_contains "$out" "from backup]" "fuller remote reported as the source"
+assert_eq "$(tip work keepme)" "$KEEP_TIP" "restored despite one remote being stale"
+
+t "conflicting remotes abort restore with exit 3, nothing written"
+ORPHAN=$(git_test -C work commit-tree "$(git_test -C work mktree </dev/null)" -m orphan </dev/null)
+FROZEN=$(git_test -C backup.git for-each-ref 'refs/heads/everref/heads/main/created_*' --format='%(refname)' | sort | head -1)
+git_test -C work push -q ../backup2.git "$ORPHAN:$FROZEN"
+git_test -C work branch -q -D keepme
+set +e
+(cd work && ev restore >/dev/null 2>&1); c=$?
+set -e
+assert_eq "$c" 3 "conflict exit code"
+err=$(cd work && ev restore 2>&1 >/dev/null) || true
+assert_contains "$err" "disagree" "conflict names the ref and remotes"
+if git_test -C work rev-parse --verify --quiet refs/heads/keepme >/dev/null; then
+  fail "conflict abort still wrote a ref"
+fi
+(cd work && ev restore --remote backup >/dev/null 2>&1) || fail "restore --remote should bypass the conflict"
+assert_eq "$(tip work keepme)" "$KEEP_TIP" "single-remote restore succeeded"
+(cd work && ev rm main --remote backup2 >/dev/null)
+git_test -C work remote remove backup2
+
+t "tombstones at different tips still merge (a remote missed a fast-forward)"
+git_test init -q --bare backup3.git
+git_test -C work remote add backup3 ../backup3.git
+git_test -C work branch -q zombie main~1
+(cd work && ev add zombie --remote backup --remote backup3 >/dev/null && ev run zombie >/dev/null)
+(cd work && ev rm zombie --remote backup3 >/dev/null)   # simulate backup3 offline
+git_test -C work branch -q -f zombie main               # fast-forward zombie
+(cd work && ev run zombie >/dev/null)                   # only backup sees the new tip
+(cd work && ev add zombie --remote backup3 >/dev/null)  # back online
+git_test -C work branch -q -D zombie
+(cd work && ev run zombie >/dev/null)                   # tombstones: backup@main, backup3@main~1
+set +e
+out=$(cd work && ev restore --branches 2>&1)
+c=$?
+set -e
+assert_eq "$c" 0 "different-tip tombstones merge, no false conflict (output: $out)"
 
 # ---------------------------------------------------------------- reset
 t "reset removes all config and nothing else"

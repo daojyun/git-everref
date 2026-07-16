@@ -63,7 +63,7 @@ the complete tool; features land in this order:
 | Version | Scope | State |
 |---|---|---|
 | v0.1 | Core engine: `add`, `rm`, `list`, `run`, `status`, `log`, `reset`; local and bridged branches; journals; concurrent-clone safety | **done** |
-| v0.2 | `restore`, `restore --at`, multi-remote reconciliation — the log proves itself | planned |
+| v0.2 | `restore`, `restore --at`, multi-remote reconciliation — the log proves itself | **done** |
 | v0.3 | Trigger reconciler: `--trigger` git hooks, `--schedule` systemd user timers | planned |
 | v0.4 | Tag backup (`tags` command), `expire`, man page, shell completions | planned |
 

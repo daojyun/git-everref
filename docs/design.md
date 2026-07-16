@@ -251,15 +251,36 @@ When more than one backup remote is linked, `restore` reads the event log from
 **all of them** and reconciles before writing anything:
 
 - **Compatible logs merge.** For every ref, one remote's log may simply be a stale
-  subset of another's — fewer events, or the same active lineage at an older,
-  ancestral tip. That is the normal result of one remote having been offline for a
-  while; restore uses the most complete view and reports which remote supplied it.
-  The same rule covers journals: the staler remote's journal head must be an
-  ancestor of the fuller one's.
+  subset of another's: every tip it pins is equal to or an ancestor of a tip the
+  other remote pins, and any deletion it records the other remote records too.
+  Event names never take part in the comparison — each remote names its lineages
+  independently, so equal names across remotes are coincidence and different
+  names are routine. Staleness is the normal result of one remote having been
+  offline for a while or linked later; restore uses the most complete view and
+  reports which remote supplied it. Two lifecycle rules keep the comparison
+  honest: a deletion one remote records is compatible with another's view when
+  that other remote records a tombstone at the same tip *or a descendant of
+  it* — the remotes simply watched different amounts of history before the same
+  death (the reading assumes the usual monotonic history; a contrived
+  delete–recreate-at-an-ancestor–delete-again dance can make
+  `--include-deleted` pick the earlier death's tip) — and a view whose last
+  observation is a deletion never absorbs a view whose activity was observed
+  at the same moment or later. Observation times are compared across remotes
+  under §13's sane-clock assumption, and equality is deliberately ambiguous:
+  same-second bursts bump event names ahead of the wall clock (§5), so an
+  equal timestamp proves nothing. A conflict caused by that ambiguity is
+  transient — the next run records the current state and heals it.
+  Journals take no part in this comparison: each backup remote carries its own
+  observation chain, and a remote linked later legitimately starts a fresh one,
+  so differing journals are expected and prove nothing. Reconciliation judges
+  event logs alone; `--at` replays the journal of whichever remote won. Among
+  equally complete views the richer one wins deterministically — more events,
+  then a journal, then a deeper journal, then name.
 - **Conflicting logs abort.** If two remotes disagree in a way subsetting cannot
-  explain — the same event name at unrelated commits, or lineages neither remote
-  contains — `restore` writes nothing, prints a per-ref comparison of the
-  disagreeing remotes, and exits with an error.
+  explain — a tip one remote pins that no lineage of the other contains, or a
+  recorded deletion the other cannot account for — `restore` writes nothing,
+  prints a per-ref comparison of the disagreeing remotes, and exits with an
+  error.
 - **`--remote <name>` resolves it.** The user inspects the reported differences,
   chooses the remote they trust, and reruns `restore --remote <name>` to restore
   from that single source. The same flag also serves when a user simply prefers
@@ -270,7 +291,9 @@ resurrect an outdated state while a fresher one exists elsewhere.
 
 The reconciliation is read-only until the moment refs are written, so
 `restore --dry-run` doubles as an integrity check: it reads every backup remote,
-cross-checks them, and reports what each holds without touching the repository.
+cross-checks them, and reports what each holds — changing no branch or tag and
+writing nothing to any remote (object fetches into the transient mirror
+namespace may still occur, as on any read).
 
 ## 7. Configuration — plain git config
 
@@ -457,7 +480,9 @@ naming implied more machinery than actually exists.)
   `[up to date]`, `->`); `status`, `list`, and `log` offer a stable `--porcelain`
   form for scripts. Exit codes are part of the interface: `0` success, `1` at
   least one ref failed or was skipped, `2` usage or configuration error, `3`
-  restore aborted because backup remotes conflict (§6.1).
+  restore aborted because backup remotes conflict (§6.1). A ref restore leaves
+  alone *by design* — an existing ref it refuses to overwrite, a ref absent at
+  the requested time — is a reported outcome, not a failure.
 - **Pager and color** follow git's own (`core.pager`, `color.ui`).
 - **Distribution as a git citizen:** installed as `git-everref` with a man page
   (`git help everref`) and shell completions.
@@ -568,8 +593,10 @@ local cleanup, remote untouched.
 - **Event order trusts the observers' clocks.** Lineage order comes from the
   wall clock of whichever clone recorded the event; when several clones back up
   one branch, a skewed clock can make an older observation sort as newer and be
-  chosen as the active lineage. Nothing becomes unreachable — every lineage
-  stays pinned — but sane timekeeping is assumed.
+  chosen as the active lineage. Restore's cross-remote reconciliation compares
+  observation times the same way when judging whether a recorded deletion is
+  older than fresher activity (§6.1). Nothing becomes unreachable — every
+  lineage stays pinned — but sane timekeeping is assumed.
 - **A full clone is assumed.** Backing up from a shallow or partial (blobless)
   clone may force git to fetch missing objects before it can push them, or fail
   outright; a complete local clone is the supported configuration.

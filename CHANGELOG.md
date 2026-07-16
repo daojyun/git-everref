@@ -4,9 +4,39 @@ All notable changes to everref are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-07-15
+
+### Added
+- `everref restore`: recreates every currently-active branch and tag from
+  the backup's event log; never overwrites an existing ref, never pushes to
+  any remote. In a repository without everref config (a fresh clone of a
+  backup), `--remote <name>` selects the remote to read.
+- `restore --at <time>`: reconstructs the state as of a past moment by
+  replaying the journal, with a documented committer-date fallback for
+  journal-less (foreign) backups. `--branches`/`--tags` limit scope;
+  `--include-deleted` materialises tombstoned refs.
+- Multi-remote reconciliation: logs are compared by containment — event
+  names play no part, since each remote names its lineages independently —
+  merging stale or late-linked remotes and aborting with exit 3, before any
+  write, when remotes genuinely conflict; `--remote` overrides.
+  `restore --dry-run` doubles as a read-only integrity check. A review
+  round hardened the lifecycle rules: tombstones at different tips of one
+  lineage merge (a remote that missed a fast-forward is stale, not
+  conflicting), a recreation at an unchanged tip beats a staler "deleted"
+  view, and a terminal deletion never absorbs activity observed at the same
+  moment or later — equal observation times count as ambiguous, since
+  same-second bursts bump event names ahead of the clock.
+- A true concurrent-clones integration test (parallel `run` racing at one
+  backup remote), plus restore integration coverage: recreation, never-
+  overwrite, `--at` in fresh clones, `--include-deleted`, stale-remote
+  merge, and the conflict abort.
 
 ### Changed
+- Design §6.1 corrected while implementing: per-remote journals are
+  independent chains (a remote linked later starts a fresh one), so
+  journals take no part in conflict detection; and event-log reconciliation
+  is defined by tip containment rather than event-name equality, because
+  names are only unique per remote.
 - `status --porcelain` vocabulary: `deleted` now means a *recorded*
   tombstone; a deletion the next run would record is `delete-pending`.
 
