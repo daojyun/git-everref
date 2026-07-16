@@ -58,11 +58,10 @@ reasoning, invariants, and failure analysis live in
 
 ## Status
 
-**Feature-complete, in development — not yet released.** Every feature of
-the design document is implemented and covered by unit tests and an
-end-to-end integration suite; the first published version will be v1.0.0.
-Development proceeded in milestones, each merged after a full adversarial
-review cycle:
+**Complete — released as v1.0.0.** Every feature of the design document is
+implemented and covered by unit tests and an end-to-end integration suite
+that runs on Linux and macOS in CI. Development proceeded in milestones,
+each merged after a full adversarial review cycle:
 
 | Milestone | Scope |
 |---|---|
@@ -102,8 +101,6 @@ concurrent runs per repository.
 
 ### Prebuilt binary — Linux and macOS, amd64 and arm64
 
-Prebuilt binaries appear with the first release (v1.0.0, not yet
-published); until then, install with Go or from a checkout below.
 Download from the
 [releases page](https://github.com/daojyun/git-everref/releases); each
 archive carries the binary and the man pages, and a `checksums.txt` sits
