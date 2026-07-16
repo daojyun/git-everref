@@ -9,10 +9,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/daojyun/everref/internal/eventlog"
-	"github.com/daojyun/everref/internal/gitx"
-	"github.com/daojyun/everref/internal/lockfile"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/eventlog"
+	"github.com/daojyun/git-everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/lockfile"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 func newExpireCmd(o *options) *cobra.Command {

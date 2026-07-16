@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/daojyun/everref/internal/lockfile"
-	"github.com/daojyun/everref/internal/restore"
+	"github.com/daojyun/git-everref/internal/lockfile"
+	"github.com/daojyun/git-everref/internal/restore"
 )
 
 func newRestoreCmd(o *options) *cobra.Command {

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/daojyun/everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/gitx"
 )
 
 const (

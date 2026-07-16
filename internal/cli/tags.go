@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/daojyun/everref/internal/gitcfg"
-	"github.com/daojyun/everref/internal/lockfile"
+	"github.com/daojyun/git-everref/internal/gitcfg"
+	"github.com/daojyun/git-everref/internal/lockfile"
 )
 
 func newTagsCmd(o *options) *cobra.Command {

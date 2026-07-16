@@ -39,8 +39,8 @@ to administer and it runs entirely as the ordinary user (**no `sudo`**), and
 removing it leaves the repository exactly as it was.
 
 Every action is a plain git command it can print, so its behaviour is always
-inspectable. Because the binary is named `everref`, git also runs it as
-`git everref …`.
+inspectable. Because the binary is named `git-everref`, git itself runs it
+as `git everref …` — that is how git discovers subcommands.
 
 **A good tool of this kind should** do one thing, compose with plain git, keep its
 state in git refs and git config rather than a private store, never block or fail a

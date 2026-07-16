@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // Action is an event-ref action.

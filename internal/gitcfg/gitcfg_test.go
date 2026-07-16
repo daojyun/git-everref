@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 func kv(k, v string) [2]string { return [2]string{k, v} }

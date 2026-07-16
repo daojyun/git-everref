@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/daojyun/everref/internal/backup"
+	"github.com/daojyun/git-everref/internal/backup"
 )
 
 func newStatusCmd(o *options) *cobra.Command {

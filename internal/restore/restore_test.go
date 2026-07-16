@@ -3,8 +3,8 @@ package restore
 import (
 	"testing"
 
-	"github.com/daojyun/everref/internal/eventlog"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/eventlog"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // fakeAncestry answers from an explicit ancestor set; a==b is always true.

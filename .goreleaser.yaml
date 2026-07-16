@@ -1,0 +1,53 @@
+# GoReleaser builds the release artifacts when a v* tag is pushed (see
+# .github/workflows/release.yml): static binaries for Linux and macOS on
+# amd64/arm64, packed as tar.gz archives with the license, README, and man
+# pages, plus a checksum file. Windows is not built — the tool's scheduler
+# and hook mechanics target unix (design §8.2).
+version: 2
+
+project_name: git-everref
+
+builds:
+  - binary: git-everref
+    main: .
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - docs/man/*
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  # CHANGELOG.md is authoritative; the release page links the tag's entry
+  # instead of duplicating a generated list.
+  disable: true
+
+release:
+  footer: |
+    Full details for this release are in
+    [CHANGELOG.md](https://github.com/daojyun/git-everref/blob/main/CHANGELOG.md).
+
+    **Install** (see the [README](https://github.com/daojyun/git-everref#install)
+    for all methods):
+
+    ```bash
+    tar --extract --gzip --file git-everref_*_linux_amd64.tar.gz
+    install -Dm755 git-everref ~/.local/bin/git-everref
+    ```

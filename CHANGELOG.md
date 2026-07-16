@@ -4,6 +4,22 @@ All notable changes to everref are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Module renamed to `github.com/daojyun/git-everref` and the binary to
+  `git-everref` — the name git itself looks for, so `git everref` works
+  the moment the binary is on `PATH`, including straight from
+  `go install`. `make install` now links the `everref` alias the other
+  way around. The design document's §1 wording is corrected accordingly
+  (git discovers subcommands by the `git-` prefix, not by plain name).
+
+### Added
+- Release automation: pushing a `v*` tag runs the full test suite and
+  publishes prebuilt binaries (Linux/macOS, amd64/arm64, with man pages
+  and checksums) to the GitHub releases page via GoReleaser; the README
+  Install section documents the download-and-verify steps.
+
 ## [1.0.0] - 2026-07-16
 
 ### Changed

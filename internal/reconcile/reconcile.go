@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/daojyun/everref/internal/gitcfg"
-	"github.com/daojyun/everref/internal/gitx"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/gitcfg"
+	"github.com/daojyun/git-everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // Desired is the artifact set a config calls for.

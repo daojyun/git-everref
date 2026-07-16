@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/daojyun/everref/internal/gitcfg"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/gitcfg"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 func mkProtected(canonical string, triggers []string, schedule string) *gitcfg.Protected {

@@ -1,4 +1,4 @@
-module github.com/daojyun/everref
+module github.com/daojyun/git-everref
 
 go 1.26.5
 

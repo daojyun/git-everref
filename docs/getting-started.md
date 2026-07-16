@@ -36,18 +36,23 @@ ever create or delete local refs, at your request.
 ## Install (no sudo)
 
 One self-contained Go binary whose only runtime dependency is the `git` you
-already have.
+already have. The binary is named `git-everref`, so `git everref …` works
+the moment it is on your `PATH` — that is how git discovers subcommands.
 
 ```bash
-go install github.com/daojyun/everref@latest      # straight onto ~/go/bin
+# a prebuilt binary from the releases page — see the README for the
+# download-and-verify steps:
+#   https://github.com/daojyun/git-everref/releases
 
-# or from a checkout — binary, git-everref link, and man pages in one go:
+go install github.com/daojyun/git-everref@latest      # straight onto ~/go/bin
+
+# or from a checkout — binary, everref alias, and man pages in one go:
 make install                                      # into ~/.local by default
 ```
 
-Invoke as `everref …` or as a git subcommand (`git everref …`); `git help
-everref` opens the man page once installed. Shell completions come from the
-binary itself:
+Invoke as `git everref …` or via the `everref` alias; `git help everref`
+opens the man page once installed. Shell completions come from the binary
+itself:
 
 ```bash
 everref completion bash > ~/.local/share/bash-completion/completions/everref

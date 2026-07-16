@@ -39,9 +39,9 @@ case "${1:-}" in
 	;;
 esac
 
-EVERREF=${EVERREF:-$(pwd)/everref}
+EVERREF=${EVERREF:-$(pwd)/git-everref}
 if [ ! -x "${EVERREF}" ]; then
-	echo "everref binary not found at ${EVERREF} (run 'make build' first)" >&2
+	echo "git-everref binary not found at ${EVERREF} (run 'make build' first)" >&2
 	exit 1
 fi
 export EVERREF

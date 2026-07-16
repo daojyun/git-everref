@@ -1,4 +1,4 @@
-BIN     := everref
+BIN     := git-everref
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
@@ -9,8 +9,8 @@ PREFIX ?= $(HOME)/.local
 all: build
 
 install: build
-	install -Dm755 $(BIN) $(PREFIX)/bin/everref
-	ln -sf everref $(PREFIX)/bin/git-everref
+	install -Dm755 $(BIN) $(PREFIX)/bin/git-everref
+	ln -sf git-everref $(PREFIX)/bin/everref
 	install -Dm644 docs/man/everref.1 $(PREFIX)/share/man/man1/everref.1
 	install -Dm644 docs/man/git-everref.1 $(PREFIX)/share/man/man1/git-everref.1
 

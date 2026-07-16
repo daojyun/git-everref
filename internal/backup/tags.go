@@ -5,9 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/daojyun/everref/internal/eventlog"
-	"github.com/daojyun/everref/internal/journal"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/eventlog"
+	"github.com/daojyun/git-everref/internal/journal"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // BackupTags backs one tag source up to one backup remote: every tag of the

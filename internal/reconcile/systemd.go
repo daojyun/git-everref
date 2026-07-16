@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/daojyun/everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/gitx"
 )
 
 // RepoID is a short, stable hash of the repository's canonical common

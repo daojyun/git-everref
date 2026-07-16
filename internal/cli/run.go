@@ -10,11 +10,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/daojyun/everref/internal/backup"
-	"github.com/daojyun/everref/internal/gitcfg"
-	"github.com/daojyun/everref/internal/gitx"
-	"github.com/daojyun/everref/internal/lockfile"
-	"github.com/daojyun/everref/internal/reconcile"
+	"github.com/daojyun/git-everref/internal/backup"
+	"github.com/daojyun/git-everref/internal/gitcfg"
+	"github.com/daojyun/git-everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/lockfile"
+	"github.com/daojyun/git-everref/internal/reconcile"
 )
 
 func newRunCmd(o *options) *cobra.Command {

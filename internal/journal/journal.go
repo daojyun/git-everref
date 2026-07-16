@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/daojyun/everref/internal/gitx"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // Entry is one observation. Its stable wire format is the commit message:

@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/daojyun/everref/internal/eventlog"
-	"github.com/daojyun/everref/internal/gitcfg"
-	"github.com/daojyun/everref/internal/gitx"
-	"github.com/daojyun/everref/internal/journal"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/eventlog"
+	"github.com/daojyun/git-everref/internal/gitcfg"
+	"github.com/daojyun/git-everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/journal"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // Outcome describes what happened (or, in plan mode, would happen) for one

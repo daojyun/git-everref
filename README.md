@@ -73,16 +73,37 @@ cycle:
 
 ## Install
 
-Requires `git` ≥ 2.20. With Go installed:
+Requires `git` ≥ 2.20 — the only runtime dependency. The binary is named
+`git-everref`, which is exactly what makes `git everref …` work: git runs
+any `git-<name>` executable found on your `PATH` as `git <name>`.
+
+**Download a prebuilt binary** from the
+[releases page](https://github.com/daojyun/git-everref/releases) (Linux and
+macOS, amd64 and arm64; each archive carries the binary, the man pages, and
+a `checksums.txt` sits alongside for verification):
 
 ```bash
-go install github.com/daojyun/everref@latest
+VERSION=1.0.1   # pick the release you want
+curl --location --remote-name \
+  "https://github.com/daojyun/git-everref/releases/download/v${VERSION}/git-everref_${VERSION}_linux_amd64.tar.gz"
+tar --extract --gzip --file "git-everref_${VERSION}_linux_amd64.tar.gz"
+install -Dm755 git-everref ~/.local/bin/git-everref
+ln -sf git-everref ~/.local/bin/everref                    # optional short alias
+install -Dm644 docs/man/everref.1 ~/.local/share/man/man1/everref.1
+install -Dm644 docs/man/git-everref.1 ~/.local/share/man/man1/git-everref.1
 ```
 
-Or from a checkout:
+**With Go installed** (produces the `git-everref` binary in `~/go/bin`;
+put that directory on your `PATH` and `git everref` works immediately):
 
 ```bash
-make install   # binary, git-everref link, and man pages into ~/.local
+go install github.com/daojyun/git-everref@latest
+```
+
+**From a checkout**:
+
+```bash
+make install   # binary, everref alias link, and man pages into ~/.local
 ```
 
 ## Quick start

@@ -6,7 +6,7 @@ package main
 import (
 	"os"
 
-	"github.com/daojyun/everref/internal/cli"
+	"github.com/daojyun/git-everref/internal/cli"
 )
 
 // version is stamped by the linker in release builds (see Makefile).

@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/daojyun/everref/internal/gitx"
-	"github.com/daojyun/everref/internal/refpath"
+	"github.com/daojyun/git-everref/internal/gitx"
+	"github.com/daojyun/git-everref/internal/refpath"
 )
 
 // Protected is one protected ref and its declarations.
