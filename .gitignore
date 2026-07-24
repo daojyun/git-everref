@@ -3,3 +3,7 @@
 *.test
 coverage.out
 .direnv/
+
+# Build output symlinks created by `nix build`
+/result
+/result-*
