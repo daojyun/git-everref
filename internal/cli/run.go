@@ -216,6 +216,12 @@ func (o *options) spawnDetached() error {
 		}
 	}
 	child := exec.Command(exe, args...)
+	// Execute on the resolved path — robust even if PATH or a profile
+	// symlink changes mid-flight — but hand down the invocation identity:
+	// the child reconciles too, and a child born with the resolved path
+	// as its Args[0] would rewrite every trigger artifact back to the
+	// versioned target on the first triggered run (see invokedExe).
+	child.Args[0] = invokedExe()
 	child.Stdout, child.Stderr = f, f
 	child.Env = append(os.Environ(), "EVERREF_DETACHED_LOG="+logPath)
 	child.SysProcAttr = detachAttr()

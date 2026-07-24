@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -115,10 +114,9 @@ func newAddCmd(o *options) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				exe, eerr := os.Executable()
-				if eerr != nil {
-					exe = "everref"
-				}
+				// The same path reconciliation will embed, so the check
+				// judges exactly the block that would be written.
+				exe := invokedExe()
 				for _, t := range triggers {
 					path := filepath.Join(hooksDir, t)
 					if err := reconcile.CheckAppendable(path, reconcile.HookBlock(t, exe)); err != nil {

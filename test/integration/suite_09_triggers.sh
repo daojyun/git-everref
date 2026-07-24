@@ -173,6 +173,42 @@ test_a_timer_firing_for_a_deleted_repository_removes_its_own_units() {
 	assert_equal "$(count_timer_units)" 1 "orphaned unit removed itself"
 }
 
+test_hooks_embed_the_invocation_path_not_its_resolved_target() {
+	# Package managers such as Nix profiles and Homebrew install the
+	# binary behind a stable symlink whose target changes on upgrade.
+	# The hook must record the symlink — the path that survives — not
+	# the versioned target it happens to resolve to today.
+	mkdir --parents profile-bin
+	ln --symbolic --force "${EVERREF}" profile-bin/git-everref
+	local link
+	link="$(pwd)/profile-bin/git-everref"
+	create_repository symlinked-repository
+	# A branch name of its own keeps this repository's events apart from
+	# the other repositories sharing backup.git.
+	isolated_git -C symlinked-repository branch --move main symlinked-main
+	isolated_git -C symlinked-repository remote add backup ../backup.git
+	create_commit symlinked-repository symlinked
+	(cd symlinked-repository && EVERREF="${link}" run_everref add --remote backup --trigger post-commit >/dev/null)
+	local hook_file
+	hook_file="symlinked-repository/.git/hooks/post-commit"
+	grep --quiet --fixed-strings "'${link}'" "${hook_file}" ||
+		record_failure "hook does not embed the invocation symlink"
+	if grep --quiet --fixed-strings "'${EVERREF}'" "${hook_file}"; then
+		record_failure "hook embeds the resolved target instead of the invocation symlink"
+	fi
+	# Fire the trigger: the detached child reconciles too, and must not
+	# rewrite the artifacts back to the resolved target.
+	create_commit symlinked-repository symlinked-again
+	wait_for_backup_tip symlinked-main "$(branch_tip symlinked-repository symlinked-main)" ||
+		record_failure "symlink-installed hook never delivered a backup"
+	record_backed_up_object "$(branch_tip symlinked-repository symlinked-main)"
+	grep --quiet --fixed-strings "'${link}'" "${hook_file}" ||
+		record_failure "triggered run lost the invocation symlink from the hook"
+	if grep --quiet --fixed-strings "'${EVERREF}'" "${hook_file}"; then
+		record_failure "triggered run rewrote the hook to the resolved target"
+	fi
+}
+
 test_a_moved_repository_retires_its_old_units_on_the_next_command() {
 	create_repository movable-repository
 	isolated_git -C movable-repository remote add backup ../backup.git
@@ -245,6 +281,7 @@ execute_test_cases \
 	test_run_schedule_backs_up_exactly_the_matching_branches \
 	test_reconciliation_heals_drift_from_a_read_only_command \
 	test_a_timer_firing_for_a_deleted_repository_removes_its_own_units \
+	test_hooks_embed_the_invocation_path_not_its_resolved_target \
 	test_a_moved_repository_retires_its_old_units_on_the_next_command \
 	test_a_broken_hook_degrades_read_only_commands_to_a_warning \
 	test_a_failed_background_run_is_surfaced_and_cleared \
