@@ -183,6 +183,15 @@ they do not replace human judgment.
 
 ## Development
 
+The exact toolchain is declared in `flake.nix` and pinned by `flake.lock`;
+CI runs inside it too. With [Nix](https://nixos.org) installed:
+
+```bash
+nix develop         # a shell with Go, git, make, shellcheck, shfmt, coreutils
+```
+
+(With direnv, the committed `.envrc` activates the same shell automatically.)
+
 ```bash
 make build          # build ./everref
 make test           # unit tests (pure logic: decision table, naming, parsing)
@@ -196,8 +205,9 @@ The integration runner explains its own footprint: `test/integration/run.sh
 --help` documents that everything happens inside one temporary directory,
 with systemctl disabled and git's global config isolated.
 
-The suites are written against GNU coreutils. On macOS, put Homebrew's
-gnubin on `PATH` first (as the CI job does):
+The Makefile works without Nix, given Go and git. The suites are written
+against GNU coreutils, which the dev shell provides everywhere; without it,
+on macOS, put Homebrew's gnubin on `PATH` first:
 
 ```bash
 brew install coreutils
