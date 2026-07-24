@@ -120,6 +120,22 @@ install -m 644 docs/man/everref.1 docs/man/git-everref.1 ~/.local/share/man/man1
 (The snippet sticks to flags BSD tools understand, so it works verbatim on
 macOS; swap `linux` for `darwin` in the archive name there.)
 
+### Nix — Linux and macOS
+
+The repository is a flake whose default package is the released binary,
+built from source with pinned dependencies:
+
+```bash
+nix profile install github:daojyun/git-everref
+```
+
+In a flake-based setup (home-manager, NixOS), take
+`github:daojyun/git-everref` as an input and install
+`packages.${system}.default` instead — the consumer's lock file then pins
+the exact revision. The package carries the binary only; `git everref`
+works as soon as it is on `PATH`, while the `everref` alias and man pages
+come with the other install methods.
+
 ### `go install` — any OS with a Go toolchain
 
 The one command below drops the `git-everref` binary into `~/go/bin`; put
