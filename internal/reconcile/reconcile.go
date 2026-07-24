@@ -54,9 +54,10 @@ func sortedKeys(m map[string]bool) []string {
 // Options control one reconciliation pass.
 type Options struct {
 	DryRun bool
-	// Exe is the everref binary the artifacts invoke; usually
-	// os.Executable(). Fixed content otherwise — nothing from config
-	// values is ever embedded beyond the validated calendar expression.
+	// Exe is the everref binary the artifacts invoke; usually the path
+	// the process was invoked through (see cli.invokedExe). Fixed
+	// content otherwise — nothing from config values is ever embedded
+	// beyond the validated calendar expression.
 	Exe string
 	// Report receives one line per change made (or planned, in dry-run).
 	Report func(format string, a ...any)

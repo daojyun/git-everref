@@ -89,13 +89,9 @@ func (o *options) loadConfig(g *gitx.Git) (*gitcfg.Config, refpath.Resolver, err
 // units) to config — design §8 runs this at the start of every invocation.
 // The caller must hold the run lock.
 func (o *options) reconcileNow(g *gitx.Git, cfg *gitcfg.Config) error {
-	exe, err := os.Executable()
-	if err != nil || exe == "" {
-		exe = "everref"
-	}
 	return reconcile.Sync(g, cfg, reconcile.Options{
 		DryRun: o.dryRun,
-		Exe:    exe,
+		Exe:    invokedExe(),
 		Report: func(f string, a ...any) { fmt.Fprintf(o.stderr, "everref: "+f+"\n", a...) },
 	})
 }

@@ -158,6 +158,7 @@ func syncUnits(g *gitx.Git, schedules []string, opt Options) error {
 	}
 
 	var changedTimers []string
+	changedUnits := false
 	var names []string
 	for name := range desired {
 		names = append(names, name)
@@ -185,6 +186,7 @@ func syncUnits(g *gitx.Git, schedules []string, opt Options) error {
 			return err
 		}
 		opt.report("wrote %s", path)
+		changedUnits = true
 		if strings.HasSuffix(name, ".timer") {
 			changedTimers = append(changedTimers, name)
 		}
@@ -219,7 +221,10 @@ func syncUnits(g *gitx.Git, schedules []string, opt Options) error {
 		}
 	}
 
-	if len(changedTimers) > 0 || len(stale) > 0 {
+	// A healed .service body (say, a new binary path) needs the reload as
+	// much as a timer change: systemd keeps serving the in-memory
+	// definition until told otherwise.
+	if changedUnits || len(stale) > 0 {
 		systemctl(opt, "daemon-reload")
 	}
 	for _, name := range changedTimers {
