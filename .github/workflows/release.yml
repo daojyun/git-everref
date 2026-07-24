@@ -13,35 +13,33 @@ on:
 permissions:
   contents: write
 
+# The test jobs run inside the repository's Nix dev shell (flake.nix),
+# the same pinned toolchain CI and developers share. The release job
+# stays on setup-go: GoReleaser is deliberately not part of the shell.
 jobs:
   test-linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: cachix/install-nix-action@v31
         with:
-          go-version: stable
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: experimental-features = nix-command flakes
       - name: gofmt, vet, tidy, shell lint, unit tests, integration tests
-        run: make ci
+        run: nix develop --command make ci
 
   test-macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: cachix/install-nix-action@v31
         with:
-          go-version: stable
-      - name: Put GNU coreutils on PATH for the test suites
-        # Preinstalled on GitHub's macOS images; the cheap directory test
-        # keeps a fallback for image changes without a slow `brew list`.
-        run: |
-          GNUBIN="$(brew --prefix coreutils)/libexec/gnubin"
-          [ -d "$GNUBIN" ] || brew install coreutils
-          echo "$GNUBIN" >> "$GITHUB_PATH"
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: experimental-features = nix-command flakes
       - name: Unit tests
-        run: make test
+        run: nix develop --command make test
       - name: Integration tests
-        run: make integration
+        run: nix develop --command make integration
 
   release:
     runs-on: ubuntu-latest

@@ -5,36 +5,34 @@ on:
     branches: [main]
   pull_request:
 
+# Both jobs run inside the repository's Nix dev shell (flake.nix), so CI
+# exercises exactly the toolchain a developer gets from `nix develop` —
+# one pinned definition, no runner-specific tool setup.
 jobs:
   test-linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: cachix/install-nix-action@v31
         with:
-          go-version: stable
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: experimental-features = nix-command flakes
       - name: gofmt, vet, tidy, shell lint, unit tests, integration tests
-        run: make ci
+        run: nix develop --command make ci
 
   # The integration suites are written against GNU coreutils (long
-  # options throughout); on macOS the gnubin directory provides them.
-  # everref itself only ever invokes git, so this still exercises the
-  # real product behavior on a real macOS filesystem and process model.
+  # options throughout); on macOS the dev shell provides them. everref
+  # itself only ever invokes git, so this still exercises the real
+  # product behavior on a real macOS filesystem and process model.
   test-macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: cachix/install-nix-action@v31
         with:
-          go-version: stable
-      - name: Put GNU coreutils on PATH for the test suites
-        # Preinstalled on GitHub's macOS images; the cheap directory test
-        # keeps a fallback for image changes without a slow `brew list`.
-        run: |
-          GNUBIN="$(brew --prefix coreutils)/libexec/gnubin"
-          [ -d "$GNUBIN" ] || brew install coreutils
-          echo "$GNUBIN" >> "$GITHUB_PATH"
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: experimental-features = nix-command flakes
       - name: Unit tests
-        run: make test
+        run: nix develop --command make test
       - name: Integration tests
-        run: make integration
+        run: nix develop --command make integration
